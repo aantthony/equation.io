@@ -52,6 +52,7 @@ interface McpTool {
   };
   inputSchema: ObjectSchema;
   outputSchema: ObjectSchema;
+  icons?: { src: string; mimeType?: string; sizes?: string[] }[];
   _meta?: Record<string, unknown>;
 }
 
@@ -199,6 +200,29 @@ const SHOW_GRAPH_TOOL: McpTool = {
   },
   _meta: { ui: { resourceUri: GRAPH_UI_URI } },
 };
+
+/**
+ * The app's own way in: ChatGPT lists it in the sidebar (a "global"
+ * entrypoint) and as a panel beside a conversation (a "thread" entrypoint),
+ * calling it with {} to open a blank calculator, or the graph a deep link
+ * names (hostContext["openai/deepLink"]). App-only visibility keeps it out of
+ * the model's tool list: show_graph stays the one way the model draws.
+ */
+const calculatorTool = (origin: string): McpTool => ({
+  name: 'graphing_calculator',
+  title: 'Graphing calculator',
+  annotations: { title: 'Graphing calculator', readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+  description:
+    'Open a blank equation.io graphing calculator for the user to work in. Hosts call this to open the app from their sidebar; to show a graph, use show_graph.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  outputSchema: SHOW_GRAPH_TOOL.outputSchema,
+  // Monochrome and currentColor, 20×20, per the ChatGPT sidebar icon guidelines.
+  icons: [{ src: `${origin}/mcp-icon.svg`, mimeType: 'image/svg+xml', sizes: ['20x20'] }],
+  _meta: {
+    ui: { resourceUri: GRAPH_UI_URI, visibility: ['app'] },
+    'openai/ui': { entrypoints: [{ type: 'global' }, { type: 'thread' }] },
+  },
+});
 
 /**
  * The syntax manual as an MCP resource. Its uri is the real /llms.txt URL on
@@ -393,6 +417,17 @@ function createServer(ctx: ToolContext): McpServer {
       args => callTool(name as Tool, args ?? {}, ctx),
     );
   }
+  // The host opens this from its sidebar with {}: an empty graph, which the
+  // UI opens its editor on, or loads a deep link into.
+  const { name: calculator, inputSchema, outputSchema, ...config } = calculatorTool(ctx.origin);
+  server.registerTool(
+    calculator,
+    { ...config, inputSchema: fromJsonSchema(inputSchema), outputSchema: fromJsonSchema(outputSchema) },
+    () => ({
+      content: [{ type: 'text', text: 'Opened a blank graphing calculator.' }],
+      structuredContent: { valid: true, url: `${ctx.origin}/`, share_url: `${ctx.origin}/`, rows: [] },
+    }),
+  );
   const { uri, name, ...syntax } = syntaxResource(ctx.origin);
   server.registerResource(name, uri, syntax, async () => ({
     contents: [{ uri, mimeType: syntax.mimeType, text: await ctx.syntaxText() }],

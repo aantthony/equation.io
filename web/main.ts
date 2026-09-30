@@ -2981,7 +2981,7 @@ if (mcpApp) {
   document.getElementById('panel-chip')!.hidden = true;
   document.getElementById('panel-chip')!.classList.remove('shown');
 }
-initPanelSwipe(
+const panelSwipe = initPanelSwipe(
   document.getElementById('panel')!,
   document.getElementById('panel-chip')!,
   document.getElementById('panel-grip')!,
@@ -3120,8 +3120,9 @@ if (mcpApp) {
           app.graphEdited = cb;
         },
         setVisible: setGraphVisible,
+        showPanel: panelSwipe.present,
         still: maxEdge =>
-          (capture ??= attachCapture({ gl: canvas, overlay, render, requestRender, notice: showNotice })).still(
+          (app.capture ??= attachCapture({ gl: canvas, overlay, render, requestRender, notice: showNotice })).still(
             maxEdge,
           ),
         flush: flushViewportWriteback,
