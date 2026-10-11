@@ -52,6 +52,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
-    "@modelcontextprotocol/ext-apps": "^2.0.4"
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/server": "^2.4.0"
   }
 }
