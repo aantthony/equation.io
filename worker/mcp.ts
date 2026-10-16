@@ -429,10 +429,13 @@ function createServer(ctx: ToolContext): McpServer {
   server.registerTool(
     calculator,
     { ...config, inputSchema: fromJsonSchema(inputSchema), outputSchema: fromJsonSchema(outputSchema) },
-    () => ({
-      content: [{ type: 'text', text: 'Opened a blank graphing calculator.' }],
-      structuredContent: { valid: true, url: `${ctx.origin}/`, share_url: `${ctx.origin}/`, rows: [] },
-    }),
+    () => {
+      ctx.recordCall('graphing_calculator', { rows: 0, errorRows: 0, types: [] });
+      return {
+        content: [{ type: 'text', text: 'Opened a blank graphing calculator.' }],
+        structuredContent: { valid: true, url: `${ctx.origin}/`, share_url: `${ctx.origin}/`, rows: [] },
+      };
+    },
   );
   const { uri, name, ...syntax } = syntaxResource(ctx.origin);
   server.registerResource(name, uri, syntax, async () => ({
