@@ -260,12 +260,9 @@ final class GraphChat {
   private(set) var activity: String?
   /// The graph as it was before the last reply changed it, for Undo.
   private(set) var undoRows: [String]?
-  /// Whether the reply over the graph is showing.
-  var showsReply = false
 
   @ObservationIgnored let access = GraphAccess()
   @ObservationIgnored private var session: LanguageModelSession?
-  @ObservationIgnored private var hideReply: Task<Void, Never>?
 
   /// The request and reply the graph shows: the last exchange.
   var lastRequest: String? { messages.last { $0.role == .user }?.text }
@@ -281,11 +278,9 @@ final class GraphChat {
     messages.append(Message(role: .user, text: text))
     isResponding = true
     activity = "Thinking…"
-    showReply(stay: true)
     defer {
       isResponding = false
       activity = nil
-      showReply(stay: false)
     }
     let before = access.rows()
     let session =
@@ -331,31 +326,12 @@ final class GraphChat {
     await access.model?.status(after: access.rows()) ?? []
   }
 
-  /// Show the reply over the graph: for good while `stay`, else for a few
-  /// seconds from now.
-  func showReply(stay: Bool) {
-    hideReply?.cancel()
-    showsReply = true
-    guard !stay else { return }
-    hideReply = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(8))
-      guard !Task.isCancelled else { return }
-      withAnimation { self?.showsReply = false }
-    }
-  }
-
-  func dismissReply() {
-    hideReply?.cancel()
-    withAnimation { showsReply = false }
-  }
-
   /// Put the graph back as it was before the last reply changed it.
   func undo() {
     guard let rows = undoRows else { return }
     access.apply(rows)
     undoRows = nil
     messages.append(Message(role: .note, text: "Put the graph back as it was."))
-    showReply(stay: false)
   }
 
   /// Forget the conversation (the graph stays as it is).
@@ -363,83 +339,73 @@ final class GraphChat {
     session = nil
     messages = []
     undoRows = nil
-    dismissReply()
   }
 }
 
 // MARK: - Views
 
-/// Ask, over the graph: a glass field to type a request into, and above it
-/// the latest thing the model said (or is doing). Clicking that, or the
-/// chevron, opens the whole conversation.
-struct ChatOverlay: View {
+/// Ask, in a popover from its button (the toolbar's, ⌘K): a field to type a
+/// request into, and above it the conversation so far. The graph is the
+/// app's content, and nothing of Ask lies over it.
+struct AskPopover: View {
   var chat: GraphChat
-  /// Bumped to put the cursor in the field (the toolbar's Ask, ⌘K).
-  var focusRequest: Int
-  /// Where the overlay sits: the conversation opens away from that edge.
-  var edge: VerticalEdge = .bottom
 
   @State private var draft = ""
-  @State private var expanded = false
   @FocusState private var focused: Bool
 
   var body: some View {
-    VStack(spacing: 8) {
-      if edge == .top { field }
-      if expanded {
+    VStack(spacing: 0) {
+      if !chat.messages.isEmpty || chat.activity != nil {
         conversation
-      } else if chat.showsReply {
-        latest
+        Divider()
       }
-      if edge == .bottom { field }
+      field
     }
-    .frame(maxWidth: 560)
-    .padding(.horizontal, 16)
-    .padding(edge == .bottom ? .bottom : .top, 14)
-    .animation(.snappy, value: expanded)
-    .animation(.snappy, value: chat.showsReply)
-    .onChange(of: focusRequest) { focused = true }
     #if os(macOS)
-      .onExitCommand {
-        if expanded { expanded = false } else { focused = false }
-      }
+      .frame(width: 400)
+    #else
+      .frame(minWidth: 320, idealWidth: 400, maxWidth: 440)
+      // A popover on an iPhone too, not the sheet it would become.
+      .presentationCompactAdaptation(.popover)
     #endif
+    .onAppear { focused = true }
   }
 
   // MARK: The field
 
   private var field: some View {
-    HStack(spacing: 10) {
-      Image(systemName: "sparkles")
-        .foregroundStyle(.tint)
+    VStack(alignment: .trailing, spacing: 6) {
       TextField(placeholder, text: $draft, axis: .vertical)
         .textFieldStyle(.plain)
-        .lineLimit(1...5)
+        .lineLimit(3...8)
         .focused($focused)
         .onSubmit(send)
         .disabled(ChatModel.unavailableReason != nil)
-      if chat.isResponding {
-        ProgressView().controlSize(.small)
-      } else if !draft.trimmingCharacters(in: .whitespaces).isEmpty {
-        Button("Send", systemImage: "arrow.up.circle.fill", action: send)
-          .labelStyle(.iconOnly)
-          .font(.title2)
-          .buttonStyle(.borderless)
-          .keyboardShortcut(.defaultAction)
-      }
-      if !chat.messages.isEmpty {
-        Button(expanded ? "Hide Conversation" : "Show Conversation", systemImage: "chevron.up") {
-          expanded.toggle()
+      HStack(spacing: 12) {
+        if chat.undoRows != nil && !chat.isResponding {
+          Button("Undo Change", systemImage: "arrow.uturn.backward") { chat.undo() }
+            .labelStyle(.iconOnly)
+            .help("Put the graph back as it was")
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .rotationEffect(.degrees((expanded ? 180 : 0) + (edge == .top ? 180 : 0)))
-        .foregroundStyle(.secondary)
+        if !chat.messages.isEmpty && !chat.isResponding {
+          Button("New Conversation", systemImage: "square.and.pencil") { chat.reset() }
+            .labelStyle(.iconOnly)
+            .help("New Conversation")
+        }
+        Spacer()
+        if chat.isResponding {
+          ProgressView().controlSize(.small)
+        } else {
+          Button("Send", systemImage: "arrow.up.circle.fill", action: send)
+            .labelStyle(.iconOnly)
+            .font(.title2)
+            .keyboardShortcut(.defaultAction)
+            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
       }
+      .buttonStyle(.borderless)
     }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 10)
-    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+    .padding(14)
   }
 
   private var placeholder: String {
@@ -453,80 +419,32 @@ struct ChatOverlay: View {
     draft = ""
   }
 
-  // MARK: The latest message
-
-  /// What the model is doing, or the last thing it said; a click opens the
-  /// conversation.
-  private var latest: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 10) {
-      if let activity = chat.activity {
-        ProgressView().controlSize(.small)
-        Text(activity).foregroundStyle(.secondary)
-      } else if let message = chat.lastReply {
-        Image(systemName: message.role == .note ? "exclamationmark.circle" : "sparkles")
-          .foregroundStyle(message.role == .note ? Color.secondary : Color.accentColor)
-        Text(message.text)
-          .lineLimit(4)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      Spacer(minLength: 0)
-      if chat.undoRows != nil && !chat.isResponding {
-        Button("Undo", systemImage: "arrow.uturn.backward") { chat.undo() }
-          .buttonStyle(.borderless)
-      }
-    }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 12)
-    .glassEffect(.regular, in: .rect(cornerRadius: 18))
-    .contentShape(.rect)
-    .onTapGesture { expanded = true }
-    .transition(.move(edge: edge == .bottom ? .bottom : .top).combined(with: .opacity))
-  }
-
   // MARK: The conversation
 
   private var conversation: some View {
-    VStack(spacing: 0) {
-      HStack {
-        Text("Ask").font(.headline)
-        Spacer()
-        if chat.undoRows != nil && !chat.isResponding {
-          Button("Undo Change", systemImage: "arrow.uturn.backward") { chat.undo() }
-        }
-        Button("New Conversation", systemImage: "square.and.pencil") {
-          chat.reset()
-          expanded = false
-        }
-        .labelStyle(.iconOnly)
-      }
-      .buttonStyle(.borderless)
-      .padding(.horizontal, 16)
-      .padding(.vertical, 10)
-      Divider()
-      ScrollViewReader { scroll in
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 12) {
-            ForEach(chat.messages) { message in
-              ChatBubble(message: message).id(message.id)
-            }
-            if let activity = chat.activity {
-              HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(activity).foregroundStyle(.secondary)
-              }
+    ScrollViewReader { scroll in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          ForEach(chat.messages) { message in
+            ChatBubble(message: message).id(message.id)
+          }
+          if let activity = chat.activity {
+            HStack(spacing: 8) {
+              ProgressView().controlSize(.small)
+              Text(activity).foregroundStyle(.secondary)
             }
           }
-          .padding(16)
         }
-        .defaultScrollAnchor(.bottom)
-        .onChange(of: chat.messages.last?.text) {
-          if let last = chat.messages.last { scroll.scrollTo(last.id, anchor: .bottom) }
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+      }
+      .defaultScrollAnchor(.bottom)
+      .frame(maxHeight: 320)
+      .fixedSize(horizontal: false, vertical: true)
+      .onChange(of: chat.messages.last?.text) {
+        if let last = chat.messages.last { scroll.scrollTo(last.id, anchor: .bottom) }
       }
     }
-    .frame(maxHeight: 360)
-    .glassEffect(.regular, in: .rect(cornerRadius: 22))
-    .transition(.move(edge: edge == .bottom ? .bottom : .top).combined(with: .opacity))
   }
 }
 

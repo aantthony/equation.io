@@ -17,7 +17,7 @@ struct DocumentView: View {
   /// The window's way in for data files: the importer, a drop, a row that asks for its file.
   @State private var dataImport = DataImport()
   /// Bumped to put the cursor in Ask's field.
-  @State private var askFocus = 0
+  @State private var asking = false
   #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
   #endif
@@ -30,6 +30,14 @@ struct DocumentView: View {
       .focusedSceneValue(\.graphLibrary, library)
       .focusedSceneValue(\.dataImport, dataImport)
       .onAppear { timing.debug("window: appeared") }
+      #if DEBUG
+        // EQUATION_ASK opens Ask as the window does, for a picture of it.
+        .task {
+          guard ProcessInfo.processInfo.environment["EQUATION_ASK"] != nil else { return }
+          try? await Task.sleep(for: .seconds(2))
+          asking = true
+        }
+      #endif
       // A CSV, chosen or dropped anywhere on the window, is the document's to open.
       .fileImporter(
         isPresented: Bindable(dataImport).picking, allowedContentTypes: DataImport.types,
@@ -64,10 +72,6 @@ struct DocumentView: View {
           share.labelStyle(.iconOnly)
         } editor: {
           editor
-        }
-        .overlay(alignment: .top) {
-          // The equations card has the bottom: Ask sits at the top.
-          ChatOverlay(chat: chat, focusRequest: askFocus, edge: .top)
         }
       } else {
         split
@@ -106,10 +110,14 @@ struct DocumentView: View {
 
   private var title: String { library?.title ?? "Equations" }
 
-  /// Puts the cursor in Ask's field, which changes the graph from a request in words.
+  /// Opens Ask, which changes the graph from a request in words: a popover
+  /// from this button, so nothing of it lies over the graph (⌘K).
   private var ask: some View {
-    Button("Ask", systemImage: "sparkles") { askFocus += 1 }
+    Button("Ask", systemImage: "sparkles") { asking.toggle() }
       .keyboardShortcut("k")
+      .symbolEffect(.pulse, isActive: chat.isResponding)
+      .help("Ask to change the graph (⌘K)")
+      .popover(isPresented: $asking) { AskPopover(chat: chat) }
   }
 
   /// Point the chat's tools at this window's graph.
@@ -163,13 +171,10 @@ struct DocumentView: View {
       // Laid out beside the sidebar, not under it, so splits, centering and
       // zoom use the graph you can see; the system mirrors and blurs its edge
       // under the sidebar's glass. Top and bottom still run to the edges.
-      ZStack(alignment: .bottom) {
-        GraphView(document: $document, model: model)
-          .backgroundExtensionEffect()
-          .ignoresSafeArea(edges: .vertical)
-        ChatOverlay(chat: chat, focusRequest: askFocus)
-      }
-      .toolbar {
+      GraphView(document: $document, model: model)
+        .backgroundExtensionEffect()
+        .ignoresSafeArea(edges: .vertical)
+        .toolbar {
           ToolbarItem(placement: .primaryAction) { ask }
           ToolbarItem(placement: .primaryAction) { share }
         }

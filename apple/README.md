@@ -101,6 +101,11 @@ Ask's `get_graph`, `set_graph` and `check` describe each row as the site
 does (`EquationRender` `RowReport.swift`, lib/assistant-tools.ts
 `describeRow` ported and held to it by fixture: `pnpm swift:reports`).
 
+Ask is a popover from its button (the toolbar's on a Mac and an iPad, the
+card's header on an iPhone; ⌘K): the request's field, with the conversation
+above it once there is one. Nothing of Ask lies over the graph. In a debug
+build `EQUATION_ASK` opens it as the window does, for a picture of it.
+
 In debug builds `EQUATION_SCENE3D` (a `Graph3D`'s JSON, the path of one, or
 `demo`) draws a scene written down in the panel with a `camera(…)` row, or
 the first, in place of the builder's. `EQUATION_SCRIPT` plays gestures,
