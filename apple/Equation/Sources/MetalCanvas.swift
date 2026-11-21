@@ -77,6 +77,9 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
   /// Frames drawn since the view was made (EQUATION_SCRIPT's `state` reports it).
   private(set) var drawn = 0
 
+  /// The numbers and names over the frame (MetalGraphView.swift).
+  let overlay = GraphOverlayView()
+
   init(viewport: GraphViewport) {
     self.viewport = viewport
     let metal = MetalContext()
@@ -86,6 +89,13 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
     isPaused = true
     enableSetNeedsDisplay = true
     delegate = self
+    overlay.frame = bounds
+    #if os(macOS)
+      overlay.autoresizingMask = [.width, .height]
+    #else
+      overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    #endif
+    addSubview(overlay)
     #if os(macOS)
       // The colors are sRGB, as the site's canvas takes them; without this
       // they are taken as the display's own, and a wide-gamut display
@@ -260,6 +270,7 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
     drawn += 1
     buffer.commit()
     // The overlay (MetalGraphView.swift) draws the rest of this same frame.
+    overlay.show(frame.frames, layout: frame.layout, scale: viewport.scale, theme: theme)
     if viewport.frames != frame.frames { viewport.frames = frame.frames }
     if viewport.layout != frame.layout { viewport.layout = frame.layout }
     note(content, at: time)

@@ -91,11 +91,6 @@ struct MetalGraphView: View {
 
   var body: some View {
     MetalCanvasView(content: content.clear(of: clear), theme: theme, generation: generation, viewport: viewport, model: model)
-      .overlay {
-        // Drawn again whenever the Metal view draws a frame that differs.
-        Overlay(frames: viewport.frames, layout: viewport.layout, scale: viewport.scale, theme: theme)
-          .allowsHitTesting(false)
-      }
       .overlay(alignment: .topLeading) {
         if let hover = viewport.hover {
           Text(hover.text)
@@ -114,20 +109,54 @@ struct MetalGraphView: View {
 /// What is drawn over the shader passes, panel by panel: the numbers along
 /// the axes and the rows the CPU evaluates in 2D, the axes' and points'
 /// names in 3D, and the edges between panels (EquationRender `drawPanelLabels`).
-private struct Overlay: View, Equatable {
-  var frames: [PanelFrame]
-  var layout: [PanelLayout]
-  /// Device pixels per point.
-  var scale: Double
-  var theme: GraphTheme
+///
+/// A view of the Metal view's own, drawn in the same pass of the run loop as
+/// the frame it belongs to. (A SwiftUI Canvas fed through the observed
+/// viewport drew a turn later, and while a point was dragged, each move
+/// rewriting a row, its numbers flashed.)
+final class GraphOverlayView: PlatformView {
+  private var frames: [PanelFrame] = []
+  private var layout: [PanelLayout] = []
+  private var scale = 1.0
+  private var theme = GraphTheme.light
 
-  var body: some View {
-    Canvas { context, size in
-      context.withCGContext { ctx in
-        drawPanelLabels(ctx, frames, size: size, dpr: scale, theme: theme, edges: layout)
-      }
-    }
+  /// Show what goes over a frame; drawn again only when it differs.
+  func show(_ frames: [PanelFrame], layout: [PanelLayout], scale: Double, theme: GraphTheme) {
+    guard frames != self.frames || layout != self.layout || scale != self.scale || theme != self.theme else { return }
+    (self.frames, self.layout, self.scale, self.theme) = (frames, layout, scale, theme)
+    #if os(macOS)
+      needsDisplay = true
+    #else
+      setNeedsDisplay()
+    #endif
   }
+
+  private func paint(_ ctx: CGContext) {
+    drawPanelLabels(ctx, frames, size: bounds.size, dpr: scale, theme: theme, edges: layout)
+  }
+
+  #if os(macOS)
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+    // The pointer is the graph's.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+      guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+      paint(ctx)
+    }
+  #else
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      isOpaque = false
+      isUserInteractionEnabled = false
+      contentMode = .redraw
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func draw(_ rect: CGRect) {
+      guard let ctx = UIGraphicsGetCurrentContext() else { return }
+      paint(ctx)
+    }
+  #endif
 }
 
 // MARK: - The Metal view
