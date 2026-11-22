@@ -37,6 +37,8 @@ struct EquationApp: App {
       DocumentGroup(newDocument: GraphDocument()) { file in
         DocumentView(document: file.$document, registersUndo: true)
       }
+      // The thinner bar: the title and its buttons on one compact line.
+      .windowToolbarStyle(.unifiedCompact)
       .commands {
         TabCommands()
         DataCommands()
