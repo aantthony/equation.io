@@ -63,3 +63,60 @@ struct LibraryCommands: Commands {
     }
   }
 }
+
+#if os(macOS)
+  /// File ▸ New Tab (⌘T): a new graph as a tab of this window, as the tab
+  /// bar's + makes one.
+  struct TabCommands: Commands {
+    var body: some Commands {
+      CommandGroup(after: .newItem) {
+        Button("New Tab", action: Self.newTab)
+          .keyboardShortcut("t")
+      }
+    }
+
+    /// A new graph, its window taken into the key window's tabs as it comes
+    /// up. (The scene makes its windows itself, so the system's own
+    /// `newWindowForTab` leaves the new one standing apart.)
+    @MainActor static func newTab() {
+      if let window = NSApp.keyWindow, window.tabbingMode != .disallowed { TabJoin(window).wait() }
+      NSDocumentController.shared.newDocument(nil)
+    }
+  }
+
+  /// Waits for the next new window of a window's kind and makes it its tab.
+  @MainActor private final class TabJoin: NSObject {
+    private weak var window: NSWindow?
+    private let before: Set<ObjectIdentifier>
+    /// Kept alive until the window comes, or does not.
+    private var held: TabJoin?
+
+    init(_ window: NSWindow) {
+      self.window = window
+      before = Set(NSApp.windows.map(ObjectIdentifier.init))
+    }
+
+    func wait() {
+      held = self
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(becameKey(_:)), name: NSWindow.didBecomeKeyNotification, object: nil)
+      // A graph that never opened leaves nothing waiting for it.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.stop() }
+    }
+
+    private func stop() {
+      NotificationCenter.default.removeObserver(self)
+      held = nil
+    }
+
+    @objc private func becameKey(_ note: Notification) {
+      guard let window, let made = note.object as? NSWindow, !before.contains(ObjectIdentifier(made)),
+        made.tabbingIdentifier == window.tabbingIdentifier
+      else { return }
+      stop()
+      guard window.isVisible else { return }
+      window.addTabbedWindow(made, ordered: .above)
+      made.makeKeyAndOrderFront(nil)
+    }
+  }
+#endif

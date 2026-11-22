@@ -38,6 +38,7 @@ struct EquationApp: App {
         DocumentView(document: file.$document, registersUndo: true)
       }
       .commands {
+        TabCommands()
         DataCommands()
         ZoomCommands()
         ExamplesCommands()
