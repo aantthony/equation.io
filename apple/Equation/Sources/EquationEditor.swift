@@ -147,11 +147,18 @@ final class EquationTextView: PlatformTextView {
 /// already means "this row is that curve" in the color bars.
 @MainActor
 private enum Style {
-  static let fontSize: CGFloat = 15
+  // The Mac's own text size; larger where rows are read and tapped at arm's length.
+  #if os(macOS)
+    static let fontSize: CGFloat = 13
+    static let noteFont = PlatformFont.systemFont(ofSize: 11)
+    static let lineHeight: CGFloat = 20
+  #else
+    static let fontSize: CGFloat = 15
+    static let noteFont = PlatformFont.systemFont(ofSize: 12.5)
+    static let lineHeight: CGFloat = 22
+  #endif
   static let font = PlatformFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
   static let headingFont = PlatformFont.monospacedSystemFont(ofSize: fontSize, weight: .semibold)
-  static let noteFont = PlatformFont.systemFont(ofSize: 12.5)
-  static let lineHeight: CGFloat = 22
   /// Room left of the text for the row's color bar.
   static let indent: CGFloat = 22
   static let rowGap: CGFloat = 4
