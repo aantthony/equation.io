@@ -7,6 +7,8 @@ extension FocusedValues {
   @Entry var graphModel: GraphModel?
   /// The app's own graph handling (iPhone and iPad), for New, Open and the examples.
   @Entry var graphLibrary: LibraryActions?
+  /// Whether the key window shows its equations' column, for View ▸ Toggle Sidebar.
+  @Entry var sidebarColumns: Binding<NavigationSplitViewVisibility>?
 }
 
 /// View ▸ Zoom In / Zoom Out, as in Maps. In the menu, so the shortcuts work
@@ -117,6 +119,23 @@ struct LibraryCommands: Commands {
       guard window.isVisible else { return }
       window.addTabbedWindow(made, ordered: .above)
       made.makeKeyAndOrderFront(nil)
+    }
+  }
+
+  /// View ▸ Toggle Sidebar on ⌘B, an editor's shortcut.
+  struct SidebarCommands: Commands {
+    @FocusedValue(\.sidebarColumns) private var columns
+
+    var body: some Commands {
+      CommandGroup(replacing: .sidebar) {
+        Button("Toggle Sidebar") { if let columns { Self.toggle(columns) } }
+          .keyboardShortcut("b")
+          .disabled(columns == nil)
+      }
+    }
+
+    @MainActor static func toggle(_ columns: Binding<NavigationSplitViewVisibility>) {
+      withAnimation { columns.wrappedValue = columns.wrappedValue == .detailOnly ? .all : .detailOnly }
     }
   }
 #endif

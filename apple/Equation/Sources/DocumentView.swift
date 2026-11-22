@@ -18,6 +18,8 @@ struct DocumentView: View {
   @State private var dataImport = DataImport()
   /// Bumped to put the cursor in Ask's field.
   @State private var asking = false
+  /// Whether the equations' column shows, beside the graph.
+  @State private var columns = NavigationSplitViewVisibility.all
   #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
   #endif
@@ -29,6 +31,7 @@ struct DocumentView: View {
       .focusedSceneValue(\.graphModel, model)
       .focusedSceneValue(\.graphLibrary, library)
       .focusedSceneValue(\.dataImport, dataImport)
+      .focusedSceneValue(\.sidebarColumns, $columns)
       .onAppear { timing.debug("window: appeared") }
       #if DEBUG
         // EQUATION_ASK opens Ask as the window does, for a picture of it.
@@ -153,7 +156,7 @@ struct DocumentView: View {
   }
 
   private var split: some View {
-    NavigationSplitView {
+    NavigationSplitView(columnVisibility: $columns) {
       editor
         .navigationTitle(title)
         .navigationSplitViewColumnWidth(min: 260, ideal: 340, max: 520)
@@ -166,7 +169,13 @@ struct DocumentView: View {
             ToolbarItem { examples }
           }
         #endif
-        .toolbar { ToolbarItem { addData } }
+        #if os(macOS)
+          // The window's own button (SidebarButton.swift) stays put; the system's moves with the column.
+          .toolbar(removing: .sidebarToggle)
+        #else
+          // (On a Mac, File ▸ Add Data, a drop, or a row that asks for its file.)
+          .toolbar { ToolbarItem { addData } }
+        #endif
     } detail: {
       // Laid out beside the sidebar, not under it, so splits, centering and
       // zoom use the graph you can see; the system mirrors and blurs its edge
@@ -179,6 +188,10 @@ struct DocumentView: View {
           ToolbarItem(placement: .primaryAction) { share }
         }
     }
+    #if os(macOS)
+      // On the window, not the column: it outlasts the column's closing.
+      .background(SidebarButton { SidebarCommands.toggle($columns) })
+    #endif
   }
 }
 

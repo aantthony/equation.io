@@ -41,6 +41,7 @@ struct EquationApp: App {
       .windowToolbarStyle(.unifiedCompact)
       .commands {
         TabCommands()
+        SidebarCommands()
         DataCommands()
         ZoomCommands()
         ExamplesCommands()
