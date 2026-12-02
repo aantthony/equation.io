@@ -408,7 +408,9 @@ function memoRule(rule: Expr, slots: ReadonlyMap<string, number>, vars: Float64A
   const stamps = new Uint32Array(memo.length);
   let stamp = 1;
   return {
-    retire: () => void stamp++,
+    retire: () => {
+      stamp++;
+    },
     /** The rule at the neighbourhood `at(k)` gives, k indexing nbr. */
     apply(at: (k: number) => number): number {
       let key = 0;
