@@ -3256,7 +3256,7 @@ app.repaintHighlights = initHighlight(listEl, {
     const line = lineEls()[row];
     line?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     line?.classList.remove('eq-flash');
-    void line?.offsetWidth; // restart the animation on a repeat jump
+    line?.getBoundingClientRect(); // force layout: restart the animation on a repeat jump
     line?.classList.add('eq-flash');
   },
 }).repaint;
