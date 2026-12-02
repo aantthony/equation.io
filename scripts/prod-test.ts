@@ -8,7 +8,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const origin = 'http://localhost:5198';
-const TESTS = ['scripts/csp-test.ts', 'scripts/embed-test.ts', 'scripts/mcp-app-test.ts', 'scripts/mcp-sidebar-test.ts'];
+const TESTS = [
+  'scripts/csp-test.ts',
+  'scripts/embed-test.ts',
+  'scripts/mcp-app-test.ts',
+  'scripts/mcp-sidebar-test.ts',
+];
 
 const server = spawn(
   root + 'node_modules/.bin/wrangler',

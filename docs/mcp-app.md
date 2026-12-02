@@ -11,7 +11,7 @@ to equations and sliders are sent through `ui/update-model-context`, throttled
 by the editor's existing URL-save interval. This does not send a chat message
 or trigger a model response. Hosts that list `image` under
 `updateModelContext` also get a JPEG of the graph (longest edge 1280px,
-drawn fresh, as voice mode's look_at_graph does), so the model sees the
+drawn fresh), so the model sees the
 picture and not only the equations. It follows the equations once edits pause
 for 600ms and background curve traces have landed, so a slider drag doesn't
 encode a frame on every save tick. ChatGPT shows it as a removable attachment

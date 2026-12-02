@@ -157,7 +157,7 @@ describe('mcp endpoint', () => {
     const res = await handleMcp(request, new URL(URL_BASE), env);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('application/json');
-    expect(((await res.json()) as any).result.tools).toHaveLength(3);
+    expect(((await res.json()) as any).result.tools).toHaveLength(4);
   });
 
   it('accepts notifications with a 202 and no body', async () => {
