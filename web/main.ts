@@ -3113,11 +3113,6 @@ if (mcpApp) {
         },
         setVisible: setGraphVisible,
         showPanel: panelSwipe.present,
-        traced: () => traceQueue.whenIdle(),
-        still: maxEdge =>
-          (app.capture ??= attachCapture({ gl: canvas, overlay, render, requestRender, notice: showNotice })).still(
-            maxEdge,
-          ),
         flush: flushViewportWriteback,
         dispose: () => {
           if (app.rendererDisposed) return;

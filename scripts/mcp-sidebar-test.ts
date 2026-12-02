@@ -128,15 +128,6 @@ try {
     ),
   );
   assert.ok(await frame.locator('#app-reset').isHidden(), 'Typing into a blank calculator still has no Reset');
-  // The picture follows once typing pauses.
-  await page.waitForFunction(() =>
-    (window as any).messages.some(
-      (m: any) =>
-        m.method === 'ui/update-model-context' &&
-        m.params.structuredContent.equations[0] === 'y = x^2' &&
-        m.params.content?.[0]?._meta?.['openai/title'] === 'Edited graph',
-    ),
-  );
 
   // A deep link arriving while open replaces the graph and becomes the original.
   const sine = ['a = 2', 'y = a sin(x)'];
@@ -147,10 +138,6 @@ try {
     JSON.stringify(sine),
   );
   assert.ok(await frame.locator('#app-reset').isHidden(), 'A freshly opened link needs no Reset');
-  // The model has never seen a linked graph, so it gets a picture of it too.
-  await page.waitForFunction(() =>
-    (window as any).messages.some((m: any) => m.params?.content?.[0]?._meta?.['openai/title'] === 'Graph'),
-  );
   // Opening a link while open is undoable: the typed graph comes back.
   await frame.locator('.eq-line').first().click();
   await page.keyboard.press('Control+z');
@@ -185,9 +172,13 @@ try {
     ),
   );
   assert.equal(await frame.locator('#app-status').textContent(), '', 'Opening a blank link clears the error');
+  assert.ok(
+    !(await page.evaluate(() => (window as any).messages.some((m: any) => m.params?.content?.length))),
+    'Edits and deep links send the equations only, never a picture',
+  );
   await page.close();
 
-  // Closed untouched: nothing new for the model, and no picture.
+  // Closed untouched: nothing new for the model.
   const untouched = await browser.newPage({ viewport: { width: 900, height: 700 } });
   track(untouched);
   const untouchedFrame = await openHost(untouched);
@@ -201,7 +192,7 @@ try {
   await untouched.waitForFunction(() => (window as any).messages.some((m: any) => m.id === 'teardown' && m.result));
   assert.ok(
     !(await untouched.evaluate(() => (window as any).messages.some((m: any) => m.params?.content?.length))),
-    'An untouched calculator sends no picture',
+    'An untouched calculator sends nothing new',
   );
   await untouched.close();
 
@@ -223,7 +214,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: sidebar entrypoint, icon, blank launch, typing, deep links (at launch, while open, undo, bad, blank), reset, pictures',
+    'PASS: sidebar entrypoint, icon, blank launch, typing, deep links (at launch, while open, undo, bad, blank), reset, no pictures',
   );
 } finally {
   await browser.close();
