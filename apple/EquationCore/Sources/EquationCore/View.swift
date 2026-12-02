@@ -224,7 +224,7 @@ private func splitArgs(_ s: String) -> [String] {
 
 /// Split `lo..hi` at the top-level `..`, or nil when there is none.
 private func splitRange(_ s: String) -> (String, String)? {
-  let u = Array(s.utf16)
+  let u = utf16Units(s)
   var depth = 0
   for (i, ch) in u.enumerated() {
     if ch == unit("(") || ch == unit("[") || ch == unit("{") {
@@ -263,7 +263,7 @@ private func num(_ src: String, _ env: [String: Double], _ what: String, _ value
 
 /// `^([A-Za-z]\w*)\s*=\s*([\s\S]+)$`
 private func namedArg(_ arg: String) -> (name: String, value: String)? {
-  let u = Array(arg.utf16)
+  let u = utf16Units(arg)
   guard let first = u.first, isASCIILetter(first) else { return nil }
   var i = 1
   while i < u.count, isASCIILetter(u[i]) || isDigit(u[i]) || u[i] == unit("_") { i += 1 }
@@ -278,8 +278,8 @@ private func namedArg(_ arg: String) -> (name: String, value: String)? {
 
 /// Whether `word` stands alone in the text (`\bword\b`).
 private func mentionsWord(_ text: String, _ word: String) -> Bool {
-  let u = Array(text.utf16)
-  let w = Array(word.utf16)
+  let u = utf16Units(text)
+  let w = utf16Units(word)
   func isWord(_ c: UInt16) -> Bool { isASCIILetter(c) || isDigit(c) || c == unit("_") }
   guard u.count >= w.count else { return false }
   for start in 0...(u.count - w.count) where Array(u[start..<(start + w.count)]) == w {

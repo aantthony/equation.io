@@ -268,6 +268,41 @@ answer the same to the character: the evals below score what the tools
 return. `pnpm swift:lookups` records that part alone, after a change to the
 reference, the examples or `lib/assistant-tools.ts`.
 
+## WebAssembly: measured, not pursued
+
+The site stays TypeScript; the Swift is for the Mac, iPad and iPhone apps.
+Running the site on `EquationCore` compiled to WebAssembly was tried
+(December 2026) and is not worth it: the core builds and runs, but slower
+than the TypeScript it would replace.
+
+- It builds with the Swift 6.4 Wasm SDK
+  (`swift build --swift-sdk swift-6.4.3-RELEASE_wasm --target EquationCore -c release`).
+  `Int` is 32 bits there, so arithmetic that leans on 64 bits (the hash in
+  `Solve.swift`) has to say so. `EquationRender` is Metal and does not
+  build; its shaders are the site's GLSL, so a web build would keep
+  WebGL in TypeScript anyway.
+- Speed, `analyze` against `lib/analysis.ts` `analyzeRows` over the
+  `lib/perfcase.ts` corpus (32 documents) in V8: WebAssembly is 2.1× slower
+  (geometric mean; 2.4× before the two fixes below), and native Swift on
+  Linux was 1.65× slower before them. Per document, 0.15–0.45 ms in
+  WebAssembly against 0.05–0.3 ms in JavaScript. By stage: parse 2×,
+  evaluate 1.8×, differentiate 4.5×, GLSL 7.8×.
+- Size: 12 MB stripped, 3.8 MB gzipped, before wasm-opt. wasm-opt `-O3`
+  made it 30% slower in V8.
+- Where the time goes: retain/release, malloc and copies of large structs
+  (`BuiltDefs`, `ResolveOpts`) and `Expr` trees, about a quarter of it —
+  the cost of value types full of collections, which V8's allocation is
+  cheap at. The two fixes: converting rows between `String` and UTF-16
+  units was 12% until `utf16String`/`utf16Units` (Statements.swift) took
+  ASCII byte for byte — keep new conversions on those, since the standard
+  library's generic transcoding runs unspecialized in WebAssembly — and
+  `buildDefs` copied `BuiltDefs` three times per definition until its
+  closures shared one `DefsSnapshot`.
+
+Rewriting the core in Rust for the web would be a third implementation to
+hold to the corpus, for a speedup the site does not need: every document
+above analyzes well inside a frame in TypeScript.
+
 ## Ask evals
 
 ```sh

@@ -56,7 +56,7 @@ private let SPELLING: [Int: [(blade: Int, name: String, sign: Double)]] = [
 /// Single vectors are e_x, e_y, e_z, which stay the vectors they are.
 /// Like them, a blade is always in space.
 func bladeByName(_ name: String) -> Multivector? {
-  let u = Array(name.utf16)
+  let u = utf16Units(name)
   guard u.count == 4 || u.count == 5, u[0] == unit("e"), u[1] == unit("_") else { return nil }
   var order: [Int] = []
   for c in u[2...] {

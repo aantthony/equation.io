@@ -68,7 +68,7 @@ public func rowPositions(_ table: CsvTable) -> [Double] {
 }
 
 private typealias U = [UInt16]
-private func text(_ u: U) -> String { String(decoding: u, as: UTF16.self) }
+private func text(_ u: U) -> String { utf16String(u) }
 private func trimmed(_ u: U) -> U {
   var (a, b) = (0, u.count)
   while a < b, isJSWhitespace(u[a]) { a += 1 }
@@ -88,7 +88,7 @@ private let BLANKS: Set<String> = ["", "na", "n/a", "nan", "null", "nil", "none"
 /// Pick the delimiter by counting candidates outside quotes in the first few
 /// lines: the count that wins is the one that is both largest and
 /// consistent across the sampled lines (`sniffDelimiter`).
-public func sniffDelimiter(_ source: String) -> String { text([sniff(Array(source.utf16))]) }
+public func sniffDelimiter(_ source: String) -> String { text([sniff(utf16Units(source))]) }
 
 private func sniff(_ u: U) -> UInt16 {
   let sample = 5
@@ -150,7 +150,7 @@ private func sniff(_ u: U) -> UInt16 {
 /// quoted field that never closes is refused: the file is nearly always
 /// truncated (`parseRecords`).
 public func parseRecords(_ source: String, delimiter: String) throws -> [[String]] {
-  try records(Array(source.utf16), delimiter.utf16.first ?? unit(",")).map { $0.map(text) }
+  try records(utf16Units(source), delimiter.utf16.first ?? unit(",")).map { $0.map(text) }
 }
 
 private func records(_ u: U, _ delimiter: UInt16) throws -> [[U]] {
@@ -326,7 +326,7 @@ private func isPlainNumber(_ t: U) -> Bool {
 /// separators, and a trailing '%' (scaled). `decimalComma` says the column
 /// writes 1,5 for one and a half (`cellNumber`).
 public func cellNumber(_ s: String, decimalComma: Bool = false) -> Double {
-  cellNumber(Array(s.utf16), decimalComma)
+  cellNumber(utf16Units(s), decimalComma)
 }
 
 private func cellNumber(_ s: U, _ decimalComma: Bool) -> Double {
@@ -356,7 +356,7 @@ private func cellNumber(_ s: U, _ decimalComma: Bool) -> Double {
 /// cells all read as numbers is numeric (blanks become NaN); everything else
 /// is text (`parseCsv`).
 public func parseCsv(_ source: String) throws -> CsvTable {
-  var u = Array(source.utf16)
+  var u = utf16Units(source)
   if u.first == 0xFEFF { u.removeFirst() }
   let delimiter = sniff(u)
   let all = try records(u, delimiter)
@@ -507,7 +507,7 @@ public func filterTable(_ table: CsvTable, keep: [Bool]) -> CsvTable {
 /// Suggest a row name from a file name: "people 2024.csv" → "people_2024"
 /// (`tableNameFor`).
 public func tableNameFor(_ fileName: String) -> String {
-  var stem = Array(fileName.utf16)
+  var stem = utf16Units(fileName)
   // `.replace(/\.[^.]*$/, '')`: the last dot and what follows it.
   if let dot = stem.lastIndex(of: unit(".")) { stem = Array(stem[..<dot]) }
   let bare = text(identifier(trimmed(stem)))

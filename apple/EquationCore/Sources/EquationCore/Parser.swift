@@ -40,14 +40,14 @@ struct ParseContext {
   /// term (s_n[2]), or a column of a known table (person.age[2]).
   func indexes(_ name: String) -> Bool {
     if listNames.contains(name) { return true }
-    let u = Array(name.utf16)
+    let u = utf16Units(name)
     if let sub = u.firstIndex(of: 0x5F), sub > 0, sub < u.count - 1,
-      listNames.contains(String(decoding: u[...sub], as: UTF16.self))
+      listNames.contains(utf16String(u[...sub]))
     {
       return true
     }
     if let dot = u.firstIndex(of: 0x2E), dot > 0 {
-      return listNames.contains(String(decoding: u[..<dot], as: UTF16.self))
+      return listNames.contains(utf16String(u[..<dot]))
     }
     return false
   }
@@ -102,9 +102,9 @@ struct ParseContext {
     case .number:
       return .expr(.num(jsNumber(token.str)))
     case .string:
-      let u = Array(token.str.utf16)
+      let u = utf16Units(token.str)
       if u.count < 2 || u.last != u.first { throw ParseError("Unterminated text: \(token.str)") }
-      return .expr(.str(String(decoding: u[1..<(u.count - 1)], as: UTF16.self)))
+      return .expr(.str(utf16String(u[1..<(u.count - 1)])))
     case .parenopen:
       return .popen(bracket: token.str, call: token.call)
     case .symbol:
@@ -582,7 +582,7 @@ public func writtenName(_ name: String) -> String { name.hasPrefix("#") ? String
 
 /// Every `#name` alias in a message, as written (`unaliased`: /#(?=[A-Za-z])/).
 public func unaliased(_ text: String) -> String {
-  let u = Array(text.utf16)
+  let u = utf16Units(text)
   guard u.contains(0x23) else { return text }
   var out: Units = []
   for (k, c) in u.enumerated() {

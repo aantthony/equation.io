@@ -65,7 +65,7 @@ private func callSpan(_ text: Units, _ from: Int, _ to: Int, _ name: String) -> 
   // ^\s*name\s*\(
   var k = from
   while k < to, isJSWhitespace(text[k]) { k += 1 }
-  let word = Array(name.utf16)
+  let word = utf16Units(name)
   guard k + word.count <= to, Array(text[k..<(k + word.count)]) == word else { return nil }
   k += word.count
   while k < to, isJSWhitespace(text[k]) { k += 1 }
@@ -111,7 +111,7 @@ private func commas(_ text: Units, _ from: Int, _ to: Int) -> [Int] {
 /// The slider a constant's right-hand side makes, or nil. `userFns` are the
 /// document's own functions: one named clamp or round is not the builtin.
 public func sliderForm(_ rhs: String, userFns: Set<String> = []) -> SliderForm? {
-  let text = Array(rhs.utf16)
+  let text = utf16Units(rhs)
   var whole = false
   var bounds: SliderForm.Bounds?
   func read(_ from: Int, _ to: Int) -> SliderForm? {
@@ -146,7 +146,7 @@ public func sliderForm(_ rhs: String, userFns: Set<String> = []) -> SliderForm? 
 
 /// The right-hand side with the literal replaced by `value` (already formatted).
 public func writeSlider(_ rhs: String, _ form: SliderForm, _ value: String) -> String {
-  let text = Array(rhs.utf16)
+  let text = utf16Units(rhs)
   return String(text[..<form.start]) + value + String(text[form.end...])
 }
 

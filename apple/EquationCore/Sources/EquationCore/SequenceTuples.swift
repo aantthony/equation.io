@@ -220,7 +220,7 @@ extension Resolver {
   /// can be a term: D[n + 1] asks no more.
   func tupleTermElement(_ name: String, _ index: Expr) throws -> Expr? {
     // `^[^_]+_[^_]`: a name with a subscript.
-    let u = Array(name.utf16)
+    let u = utf16Units(name)
     guard let bar = u.firstIndex(of: unit("_")), bar > 0, bar + 1 < u.count, u[bar + 1] != unit("_"),
       let whole = try opts.sequenceTerm?(name, nil, opts.openVars), let tuple = literalTuple(whole)
     else { return nil }

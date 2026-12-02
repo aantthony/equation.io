@@ -118,7 +118,7 @@ public func rowSafeFileName(_ name: String) -> String {
       run = false
     }
   }
-  let trimmed = jsTrimmed(String(decoding: out, as: UTF16.self))
+  let trimmed = jsTrimmed(utf16String(out))
   return trimmed.isEmpty ? "data.csv" : trimmed
 }
 
@@ -233,7 +233,7 @@ public func filesRead(by rows: [String], files: DataFiles) -> Set<String> {
 /// name it may not have (`w`, `e`, `open` itself), or pins a hash too short
 /// to identify one file. Nil for any other row.
 func badTableRow(_ text: String) -> String? {
-  let u = asAssignment(Array(text.utf16))
+  let u = asAssignment(utf16Units(text))
   guard let open = scanOpen(u) else { return nil }
   if !nameable(open.name) {
     return "\(open.name) is a built-in name, so it cannot name a data file — try \(open.name)_data = open(…)."
@@ -335,7 +335,7 @@ func tableColumn(_ defs: BuiltDefs, _ name: String) throws -> Low? {
   // a list or not decides how the name parses, not whether a row using it
   // gets a straight answer.
   if let absent = defs.missingData[name] { throw missingDataError(absent.message) }
-  let u = Array(name.utf16)
+  let u = utf16Units(name)
   guard let dot = u.firstIndex(of: unit(".")), dot > 0 else {
     // A data file is not a value on its own: it is where columns live.
     guard let bare = defs.tables[name] else { return nil }
@@ -344,9 +344,9 @@ func tableColumn(_ defs: BuiltDefs, _ name: String) throws -> Low? {
       "\(name) is a data file — plot one of its columns\(col.map { ", like \(name).\($0)" } ?? ""),"
         + " or name a filtered copy: adults = \(name)[…].")
   }
-  let head = String(decoding: u[..<dot], as: UTF16.self)
+  let head = utf16String(u[..<dot])
   guard let table = defs.tables[head] else { return nil }
-  let path = String(decoding: u[(dot + 1)...], as: UTF16.self)
+  let path = utf16String(u[(dot + 1)...])
   let length = path.hasSuffix(".length")
   let col = length ? String(path.dropLast(".length".count)) : path
   guard let data = table.data else { throw missingDataError(table.missing ?? "\(table.file) is not loaded.") }

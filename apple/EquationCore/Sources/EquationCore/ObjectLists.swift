@@ -89,14 +89,23 @@ private func pointColumn(_ defs: BuiltDefs, _ name: String, _ axis: String) thro
 /// (lib/defs.ts `listGetter`). (A matrix is no list here: where a row reads
 /// one as the list of its rows, `lowerObjects` says so.)
 func listGetter(_ defs: BuiltDefs) -> GetList {
-  { name in
-    if let hit = defs.lists[name] { return hit }
-    if let column = try tableColumn(defs, name) { return column }
-    let u = Array(name.utf16)
-    guard let dot = u.firstIndex(of: unit(".")), dot > 0 else { return nil }
-    return try pointColumn(
-      defs, String(decoding: u[..<dot], as: UTF16.self), String(decoding: u[(dot + 1)...], as: UTF16.self))
-  }
+  { name in try listLookup(defs, name) }
+}
+
+/// `listGetter`'s lookup, for a caller that holds the definitions itself.
+func listLookup(_ defs: BuiltDefs, _ name: String) throws -> Low? {
+  if let hit = defs.lists[name] { return hit }
+  if let column = try tableColumn(defs, name) { return column }
+  let u = utf16Units(name)
+  guard let dot = u.firstIndex(of: unit(".")), dot > 0 else { return nil }
+  return try pointColumn(defs, utf16String(u[..<dot]), utf16String(u[(dot + 1)...]))
+}
+
+/// One copy of the definitions as they stand, shared by reference: a
+/// closure that captures `BuiltDefs` itself copies every store it holds.
+final class DefsSnapshot {
+  let defs: BuiltDefs
+  init(_ defs: BuiltDefs) { self.defs = defs }
 }
 
 /// Resolve a name to a tensor: a named tensor, or — asked with `tuples`, by

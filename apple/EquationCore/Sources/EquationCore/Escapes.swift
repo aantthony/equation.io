@@ -112,8 +112,8 @@ private func escapeBefore(_ u: Units, _ end: Int) -> (start: Int, escape: Escape
 /// `\\` → `\`. Bounds are UTF-16 offsets in `text`; `caret` is where the
 /// caret lands (lib/escapes.ts `typedEscape`).
 public func typedEscape(_ text: String, offset: Int, inserted: String) -> EscapeEdit? {
-  let u = Array(text.utf16)
-  let typed = Array(inserted.utf16)
+  let u = utf16Units(text)
+  let typed = utf16Units(inserted)
   guard typed.count == 1, offset >= 1, offset <= u.count, u[offset - 1] == typed[0] else { return nil }
   if typed[0] == unit("\\") {
     guard offset >= 2, u[offset - 2] == unit("\\"), !inQuote(u, offset - 2) else { return nil }

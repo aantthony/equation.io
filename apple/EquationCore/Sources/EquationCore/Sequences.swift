@@ -52,7 +52,7 @@ private func spacedLetter(_ s: inout RowScanner) -> String? {
   guard let c = s.peek, isNameLetter(c) else { return nil }
   s.i += 1
   s.space()
-  return String(decoding: [c], as: UTF16.self)
+  return utf16String([c])
 }
 
 /// `[i]` or `[i, j]`: the cells an automaton row is written over (`CELLS`).
@@ -100,7 +100,7 @@ func scanSeqRec(_ text: Units) -> SeqScan? {
   s.space()
   guard let letter = s.peek, isNameLetter(letter) else { return nil }
   s.i += 1
-  let name = String(decoding: [letter], as: UTF16.self)
+  let name = utf16String([letter])
   // T[i, j] = …: a function on the integer lattice.
   var table = s
   table.space()
@@ -136,7 +136,7 @@ func scanSeqRec(_ text: Units) -> SeqScan? {
   } else {
     guard let c = s.peek, isNameLetter(c) else { return nil }
     s.i += 1
-    index = String(decoding: [c], as: UTF16.self)
+    index = utf16String([c])
   }
   if step {
     // c_{n+1}[i] = … (or L_{n+1}[i, j] = …): cells stepping from the generation before.
@@ -152,7 +152,7 @@ func scanSeqRec(_ text: Units) -> SeqScan? {
   // subscripted constants physics and chemistry are written with (T_c, k_B,
   // v_x). Require a conventional index or one the term actually uses.
   let conventional = index == "n" || index == "k" || index == "m"
-  guard conventional || (!reservedNames.contains(index) && usesIndex(Array(rhs.utf16), index)) else { return nil }
+  guard conventional || (!reservedNames.contains(index) && usesIndex(utf16Units(rhs), index)) else { return nil }
   return SeqScan(rec: false, name: name, index: index, rhs: rhs)
 }
 
@@ -167,7 +167,7 @@ private func scanSeedRow(_ text: Units) -> (name: String, rhs: Units)? {
   s.space()
   guard s.assign() else { return nil }
   s.space()
-  return (String(decoding: [letter], as: UTF16.self), Array(text[s.i...]))
+  return (utf16String([letter]), Array(text[s.i...]))
 }
 
 /// `s_0 = ()`: a tuple-valued recurrence starting from the empty tuple
@@ -189,7 +189,7 @@ private func emptySeedLetter(_ text: Units) -> String? {
 func scanSequences(_ texts: [String]) -> [SeqScan?] {
   let units = texts.map { Array($0.utf16) }
   let scans = units.map(scanSeqRec)
-  func uses(_ s: SeqScan) -> Bool { usesIndex(Array(s.rhs.utf16), s.index) }
+  func uses(_ s: SeqScan) -> Bool { usesIndex(utf16Units(s.rhs), s.index) }
   let owners = Set(scans.compactMap { $0 }.filter { $0.rec || uses($0) }.map(\.name))
   // `L_0 = [(0, 0), …]` is the constant L_0 unless L is an automaton.
   let automata = Set(scans.compactMap { $0 }.filter { $0.cell != nil && $0.rec }.map(\.name))
@@ -202,7 +202,7 @@ func scanSequences(_ texts: [String]) -> [SeqScan?] {
       // (`CELL_SET_RE`: the right side starts a list.)
       if let (name, rhs) = scanSeedRow(units[k]), rhs.first == unit("["), automata.contains(name) {
         return SeqScan(
-          rec: false, name: name, index: "", rhs: String(decoding: rhs, as: UTF16.self), lattice: true, seed: true,
+          rec: false, name: name, index: "", rhs: utf16String(rhs), lattice: true, seed: true,
           seedList: true)
       }
       if let name = emptySeedLetter(units[k]), empty.contains(name) {
@@ -244,18 +244,18 @@ private func pinTerms(_ e: Expr, _ at: (String, Double) throws -> Expr) throws -
 
 /// `^(L)_(\d+)$`: a term by literal index, a_3 (`TERM_RE`).
 private func termName(_ symbol: String) -> (name: String, k: Double)? {
-  let u = Array(symbol.utf16)
+  let u = utf16Units(symbol)
   guard u.count >= 3, isNameLetter(u[0]), u[1] == unit("_"), u[2...].allSatisfy(isDigit) else { return nil }
-  return (String(decoding: u[..<1], as: UTF16.self), JS.number(String(decoding: u[2...], as: UTF16.self)))
+  return (utf16String(u[..<1]), JS.number(utf16String(u[2...])))
 }
 
 /// `^(L)_([A-Za-zGreek]\w*)$`: a term by a named index, a_k (`NAMED_RE`).
 private func namedTerm(_ symbol: String) -> (name: String, index: String)? {
-  let u = Array(symbol.utf16)
+  let u = utf16Units(symbol)
   guard u.count >= 3, isNameLetter(u[0]), u[1] == unit("_"), isNameLetter(u[2]),
     u[3...].allSatisfy({ isASCIILetter($0) || isDigit($0) || $0 == unit("_") })
   else { return nil }
-  return (String(decoding: u[..<1], as: UTF16.self), String(decoding: u[2...], as: UTF16.self))
+  return (utf16String(u[..<1]), utf16String(u[2...]))
 }
 
 /// Sequence values (lib/seq.ts `sequenceResolver`): a term at a number, at a
@@ -468,8 +468,8 @@ final class SequenceResolver {
     /// Another recurrence's term k, read from its chain: built now if it is
     /// not there yet.
     func chainTerm(_ chain: String, _ k: Double) throws -> Expr {
-      let u = Array(chain.utf16)
-      let other = String(decoding: u[(prefix.utf16.count + 1)..<(u.count - 1)], as: UTF16.self)
+      let u = utf16Units(chain)
+      let other = utf16String(u[(prefix.utf16.count + 1)..<(u.count - 1)])
       let constant = "\(chain)\(JS.string(k))"
       return hasConst(constant) || sequences[other] == nil ? .var(constant) : try term(other, k)
     }

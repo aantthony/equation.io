@@ -24,7 +24,7 @@
 /// `graph(…)` and `mark(v)` rows are (`wholeCall`). Nil when the call's `)`
 /// is not the row's end, as in `graph(1, 2) * (3)`.
 func wholeCall(_ name: String, _ text: String) -> String? {
-  let u = Array(text.utf16)
+  let u = utf16Units(text)
   var k = 0
   while k < u.count, isJSWhitespace(u[k]) { k += 1 }
   for c in name.utf16 {
@@ -48,8 +48,8 @@ func wholeCall(_ name: String, _ text: String) -> String? {
     } else if c == unit(")") {
       depth -= 1
       if depth == 0 {
-        let rest = String(decoding: u[(k + 1)...], as: UTF16.self)
-        return jsTrimmed(rest).isEmpty ? String(decoding: u[start..<k], as: UTF16.self) : nil
+        let rest = utf16String(u[(k + 1)...])
+        return jsTrimmed(rest).isEmpty ? utf16String(u[start..<k]) : nil
       }
     }
     k += 1
