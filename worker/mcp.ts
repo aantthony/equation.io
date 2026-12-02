@@ -429,6 +429,20 @@ function withCors(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
+/**
+ * The SDK answers 406 unless Accept lists both application/json and
+ * text/event-stream, but /mcp only ever replies with JSON. Clients that send
+ * no Accept, a wildcard, or just application/json worked before the SDK did the
+ * serving, so give them the header the SDK wants.
+ */
+function acceptingJson(request: Request): Request {
+  const accept = request.headers.get('accept') ?? '';
+  if (accept.includes('application/json') && accept.includes('text/event-stream')) return request;
+  const headers = new Headers(request.headers);
+  headers.set('accept', 'application/json, text/event-stream');
+  return new Request(request, { headers });
+}
+
 export async function handleMcp(request: Request, url: URL, env: Env): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, {
@@ -469,6 +483,7 @@ export async function handleMcp(request: Request, url: URL, env: Env): Promise<R
       return res.text();
     },
   };
+  request = acceptingJson(request);
   const server = () => createServer(ctx);
   // Both protocol eras get plain JSON responses: nothing here streams. The
   // SDK's own 2025-era fallback would answer over SSE, so that era is served

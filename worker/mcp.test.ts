@@ -146,6 +146,20 @@ describe('mcp endpoint', () => {
     expect(body.result.protocolVersion).toBe(LATEST_PROTOCOL_VERSION);
   });
 
+  it.each([undefined, '*/*', 'application/json'])('answers in JSON when Accept is %s', async accept => {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (accept) headers.accept = accept;
+    const request = new Request(URL_BASE, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    const res = await handleMcp(request, new URL(URL_BASE), env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('application/json');
+    expect(((await res.json()) as any).result.tools).toHaveLength(3);
+  });
+
   it('accepts notifications with a 202 and no body', async () => {
     const request = new Request(URL_BASE, {
       method: 'POST',
