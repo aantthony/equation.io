@@ -16,6 +16,17 @@ import MetalKit
 // in and a two-finger one out; a trackpad's scroll does what the Mac's does.
 
 #if os(macOS)
+  extension NSView {
+    /// Whether a click where the pointer is would be this view's: not where
+    /// another view (the split view's divider) reaches over its edge. A view
+    /// that sets the cursor as the pointer moves leaves it alone there.
+    func holdsPointer(_ event: NSEvent) -> Bool {
+      guard let frame = window?.contentView?.superview else { return true }
+      guard let hit = frame.hitTest(frame.convert(event.locationInWindow, from: nil)) else { return false }
+      return hit === self || hit.isDescendant(of: self)
+    }
+  }
+
   extension MetalCanvas {
     func installGestures() {
       // The pointer's moves with no button down: the cursor, and what it rests on.
@@ -26,12 +37,18 @@ import MetalKit
     }
 
     override func mouseMoved(with event: NSEvent) {
+      // The sidebar's edge takes the pointer a few points into the graph, and
+      // shows its own cursor there.
+      guard holdsPointer(event) else {
+        _ = hovered(at: nil)
+        return
+      }
       (hovered(at: point(event)) ? NSCursor.openHand : .arrow).set()
     }
 
     override func mouseExited(with event: NSEvent) {
       hovered(at: nil)
-      NSCursor.arrow.set()
+      if holdsPointer(event) { NSCursor.arrow.set() }
     }
 
     private func point(_ event: NSEvent) -> CGPoint {

@@ -98,6 +98,11 @@ final class EquationTextView: PlatformTextView {
   private var laidOutWidth: CGFloat = 0
 
   #if os(macOS)
+    /// The sidebar's edge shows its own cursor, not the text's I-beam.
+    override func mouseMoved(with event: NSEvent) {
+      if holdsPointer(event) { super.mouseMoved(with: event) }
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
       super.setFrameSize(newSize)
       if newSize.width != laidOutWidth {
