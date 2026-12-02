@@ -20,6 +20,8 @@ struct DocumentView: View {
   @State private var asking = false
   /// Whether the equations' column shows, beside the graph.
   @State private var columns = NavigationSplitViewVisibility.all
+  /// Whether the examples' gallery is up.
+  @State private var browsing = false
   #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
   #endif
@@ -32,6 +34,14 @@ struct DocumentView: View {
       .focusedSceneValue(\.graphLibrary, library)
       .focusedSceneValue(\.dataImport, dataImport)
       .focusedSceneValue(\.sidebarColumns, $columns)
+      .focusedSceneValue(\.examplesShown, $browsing)
+      .sheet(isPresented: $browsing) {
+        ExamplesGallery { rows in
+          // In the app's own graphs an example is a new graph; in a document
+          // window it replaces the graph, and undo brings the old one back.
+          if let library { library.example(rows) } else { document.replace(with: rows) }
+        }
+      }
       .onAppear { timing.debug("window: appeared") }
       #if DEBUG
         // EQUATION_ASK opens Ask as the window does, for a picture of it.
@@ -39,6 +49,12 @@ struct DocumentView: View {
           guard ProcessInfo.processInfo.environment["EQUATION_ASK"] != nil else { return }
           try? await Task.sleep(for: .seconds(2))
           asking = true
+        }
+        // EQUATION_EXAMPLES opens the examples' gallery, likewise.
+        .task {
+          guard ProcessInfo.processInfo.environment["EQUATION_EXAMPLES"] != nil else { return }
+          try? await Task.sleep(for: .seconds(2))
+          browsing = true
         }
       #endif
       // A CSV, chosen or dropped anywhere on the window, is the document's to open.
@@ -102,13 +118,10 @@ struct DocumentView: View {
       .help("Add a data file (CSV) to this graph")
   }
 
-  /// The examples, where there is no menu bar (iPhone, an iPad without a keyboard).
+  /// The examples' gallery (ExamplesGallery.swift).
   private var examples: some View {
-    Menu("Examples", systemImage: "books.vertical") {
-      ExamplesMenu { rows in
-        if let library { library.example(rows) } else { document.replace(with: rows) }
-      }
-    }
+    Button("Examples", systemImage: "books.vertical") { browsing = true }
+      .help("Browse the examples (⇧⌘E)")
   }
 
   private var title: String { library?.title ?? "Equations" }
@@ -184,6 +197,9 @@ struct DocumentView: View {
         .backgroundExtensionEffect()
         .ignoresSafeArea(edges: .vertical)
         .toolbar {
+          #if os(macOS)
+            ToolbarItem(placement: .primaryAction) { examples }
+          #endif
           ToolbarItem(placement: .primaryAction) { ask }
           ToolbarItem(placement: .primaryAction) { share }
         }

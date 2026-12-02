@@ -11,11 +11,15 @@ enum AppData {
 /// The web app's examples (web/examples.ts), bundled as Data/examples.json.
 struct ExampleCategory: Decodable, Identifiable {
   var name: String
+  /// The label of the example whose picture stands for the category.
+  var cover: String
   var examples: [Example]
   var id: String { name }
 
   struct Example: Decodable, Identifiable {
     var label: String
+    /// Its picture in the bundle's examples/ folder, without the extension.
+    var shot: String
     var rows: [String]
     var tags: [String]
     var id: String { label }

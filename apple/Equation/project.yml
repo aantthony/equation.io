@@ -24,6 +24,11 @@ targets:
       - path: Data
         type: folder
         buildPhase: resources
+      # The examples' pictures, as the site shoots them (pnpm shots:examples),
+      # one per theme: the bundle's examples/ folder (ExamplesGallery.swift).
+      - path: ../../web/shots/examples
+        type: folder
+        buildPhase: resources
     # Ask's model is Apple's on Private Cloud Compute (Assistant.swift
     # ChatModel): a capability enabled on the app's identifier.
     entitlements:

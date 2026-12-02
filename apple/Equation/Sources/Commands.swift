@@ -9,6 +9,8 @@ extension FocusedValues {
   @Entry var graphLibrary: LibraryActions?
   /// Whether the key window shows its equations' column, for View ▸ Toggle Sidebar.
   @Entry var sidebarColumns: Binding<NavigationSplitViewVisibility>?
+  /// Whether the key window shows the examples' gallery, for Examples ▸ Browse Examples.
+  @Entry var examplesShown: Binding<Bool>?
 }
 
 /// View ▸ Zoom In / Zoom Out, as in Maps. In the menu, so the shortcuts work
@@ -37,9 +39,15 @@ struct ZoomCommands: Commands {
 struct ExamplesCommands: Commands {
   @FocusedValue(\.graphDocument) private var document
   @FocusedValue(\.graphLibrary) private var library
+  @FocusedValue(\.examplesShown) private var shown
 
   var body: some Commands {
     CommandMenu("Examples") {
+      // The gallery (ExamplesGallery.swift): every example by its picture.
+      Button("Browse Examples…") { shown?.wrappedValue = true }
+        .keyboardShortcut("e", modifiers: [.command, .shift])
+        .disabled(shown == nil)
+      Divider()
       ExamplesMenu { rows in
         // In the app's own graphs an example is a new graph; in a document
         // window it replaces the graph, and undo brings the old one back.

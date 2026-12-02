@@ -18,14 +18,20 @@ import { KIND_MEANINGS, builtinTable, examplesIndex } from '../../lib/assistant-
 import { type AssistantData, assistantData } from '../../lib/reference.ts';
 import { splitStatements } from '../../lib/statements.ts';
 import { readReference } from '../../scripts/reference.ts';
-import { EXAMPLES } from '../../web/examples.ts';
+import { EXAMPLES, coverLabel, exampleShotPath } from '../../web/examples.ts';
 
-/** The examples menu: its categories, each example's rows and tags. */
+/**
+ * The examples menu: its categories, each example's rows and tags. `shot` is
+ * where its picture lives under web/shots/examples (which the app bundles as
+ * `examples/`), and `cover` the example whose picture stands for the category.
+ */
 export function examplesData() {
   return EXAMPLES.map(([name, items]) => ({
     name,
+    cover: coverLabel(name, items),
     examples: items.map(([label, rows, tags]) => ({
       label,
+      shot: exampleShotPath(name, label),
       rows: splitStatements(rows)
         .map(s => s.trim())
         .filter(Boolean),
