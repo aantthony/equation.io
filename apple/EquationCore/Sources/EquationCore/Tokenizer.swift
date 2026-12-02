@@ -102,7 +102,7 @@ private func matches(_ type: TokenType, _ s: ArraySlice<UInt16>) -> Bool {
     guard let close = body.firstIndex(of: first) else { return true }
     return close == body.index(before: body.endIndex)
   case .operator:
-    let str = String(decoding: s, as: UTF16.self)
+    let str = utf16String(s)
     return operatorTable[str] != nil || multiCharOps.contains { $0.hasPrefix(str) }
   }
 }
@@ -126,7 +126,7 @@ private func jsonQuote(_ u: UInt16) -> String {
   case 0x0C: return "\"\\f\""
   case 0x0D: return "\"\\r\""
   case 0..<0x20, 0xD800...0xDFFF: return "\"\\u\(hex(u))\""
-  default: return "\"" + String(decoding: [u], as: UTF16.self) + "\""
+  default: return "\"" + utf16String([u]) + "\""
   }
 }
 
@@ -167,12 +167,12 @@ public func canonicalName(_ name: String) -> String {
 /// `raw`: the tokens as written, a superscript run left as it is (the
 /// TypeScript's tokenizer before `desugarUnicode`, which explicitAssignment reads).
 func tokenize(_ text: String, raw: Bool = false) throws(ParseError) -> [Token] {
-  let units = Array(text.utf16)
+  let units = utf16Units(text)
   guard !units.isEmpty else { return [] }
   var out: [Token] = []
 
   func emit(_ range: Range<Int>, _ type: TokenType) throws(ParseError) {
-    let str = String(decoding: units[range], as: UTF16.self)
+    let str = utf16String(units[range])
     let loc = (range.lowerBound, range.upperBound)
     switch type {
     case .glyph:
@@ -447,7 +447,7 @@ extension ParseContext {
 
 /// /^d[A-Za-z]$/
 private func isLeibnizVariable(_ s: String) -> Bool {
-  let u = Array(s.utf16)
+  let u = utf16Units(s)
   return u.count == 2 && u[0] == 0x64 && isASCIILetter(u[1])
 }
 

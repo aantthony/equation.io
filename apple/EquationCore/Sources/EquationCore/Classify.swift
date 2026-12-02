@@ -388,7 +388,7 @@ func classify(_ lowered: Expr, defined: Set<String>, fields: [String: Expr]) thr
   params = jsSorted(params)
   for v in vars where !spaceVarNames.contains(v) && !paramVarNames.contains(v) && v != "t" {
     if v.hasSuffix("'") { throw LanguageError("\(v) can only appear on the left of an ODE like y' = x - y.") }
-    let u = Array(v.utf16)
+    let u = utf16Units(v)
     if v == "d" || (u.count == 2 && u[0] == unit("d") && isASCIILetter(u[1])) {
       throw LanguageError("Write derivatives as d/dx (…).")
     }

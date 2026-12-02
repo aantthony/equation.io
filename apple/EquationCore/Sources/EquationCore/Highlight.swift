@@ -187,7 +187,7 @@ private func rowLocals(_ u: [UInt16], _ end: Int) -> Set<String> {
 /// `#` comment row, a trailing note and a viewport row have none: the editor
 /// sets them apart as a whole.
 public func highlightSpans(_ text: String, _ names: BoundNames) -> [HighlightSpan] {
-  let u = Array(text.utf16)
+  let u = utf16Units(text)
   if isCommentRow(u) || isViewportText(jsTrimmed(text)) { return [] }
   let end = noteStart(u) ?? u.count
   var spans: [HighlightSpan] = []
@@ -219,7 +219,7 @@ public func highlightSpans(_ text: String, _ names: BoundNames) -> [HighlightSpa
       }
       let stop = word.i
       let bare = u[i..<stop].filter { $0 != 0x27 }
-      let name = canonicalName(String(decoding: bare, as: UTF16.self))
+      let name = canonicalName(utf16String(bare))
       word.space()
       let called = word.peek == 0x28
       let cls = nameClass(name, names, called: called) ?? (locals.contains(name) ? .name : .unbound)
@@ -240,7 +240,7 @@ public func highlightSpans(_ text: String, _ names: BoundNames) -> [HighlightSpa
     if glyphAliases[c] != nil {
       // π and ∞ are constants; Σ ∏ ∫ ∇ are applied.
       let cls: SpanClass = c == 0x03C0 || c == 0x221E ? .const : .fn
-      spans.append(HighlightSpan(start: i, end: i + 1, cls: cls, name: String(decoding: [c], as: UTF16.self)))
+      spans.append(HighlightSpan(start: i, end: i + 1, cls: cls, name: utf16String([c])))
       i += 1
       continue
     }
@@ -345,7 +345,7 @@ private func scanBoundNames(_ texts: [[UInt16]], rows: Set<Int>, into names: ino
   // (The row-shape scanners read `a_n := …` as they read `=`: lib/analysis.ts prepareDocument.)
   let written = texts
   let texts = texts.map { asAssignment($0) }
-  let scans = scanSequences(texts.map { String(decoding: $0, as: UTF16.self) })
+  let scans = scanSequences(texts.map { utf16String($0) })
   // lib/regression.ts declaredNames: names some row defines, by text alone.
   var declared = Set<String>()
   for text in texts {

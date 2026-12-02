@@ -307,7 +307,7 @@ public func solveLinear(_ J: [[Double]], _ b: [Double], _ n: Int) -> [Double]? {
 private func hash(_ i: Int) -> Double {
   // The TypeScript's product is a double, exact at these sizes, cut to 32
   // bits by the first shift; from there Math.imul is the wrapping multiply.
-  var h = UInt32(truncatingIfNeeded: (i + 1) * 0x9e37_79b1)
+  var h = UInt32(truncatingIfNeeded: Int64(i + 1) &* 0x9e37_79b1)
   h ^= h >> 15
   h = h &* 0x85eb_ca6b
   h ^= h >> 13

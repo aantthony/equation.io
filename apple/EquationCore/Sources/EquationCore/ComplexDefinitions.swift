@@ -188,7 +188,7 @@ func mightBePoint(_ e: Expr, _ comps: (String) -> [String]?) -> Bool {
   case .var(let name):
     if comps(name) != nil { return true }
     // /^e_[xyz]+$/
-    let u = Array(name.utf16)
+    let u = utf16Units(name)
     return u.count > 2 && u[0] == unit("e") && u[1] == unit("_")
       && u[2...].allSatisfy { $0 >= unit("x") && $0 <= unit("z") }
   case .bin(_, _, _, .geometric?): return true

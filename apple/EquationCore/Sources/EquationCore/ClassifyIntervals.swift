@@ -73,12 +73,12 @@ func classifyIntervals(
 /// `message` without a leading "Family element 3: " (/^Family element \d+: /).
 private func withoutFamilyElement(_ message: String) -> String {
   let head = Array("Family element ".utf16)
-  let u = Array(message.utf16)
+  let u = utf16Units(message)
   guard u.starts(with: head) else { return message }
   var at = head.count
   while at < u.count, u[at] >= unit("0"), u[at] <= unit("9") { at += 1 }
   guard at > head.count, at + 1 < u.count, u[at] == unit(":"), u[at + 1] == unit(" ") else { return message }
-  return String(decoding: u[(at + 2)...], as: UTF16.self)
+  return utf16String(u[(at + 2)...])
 }
 
 /// A row in x and y over one interval: the family of its members, drawn as

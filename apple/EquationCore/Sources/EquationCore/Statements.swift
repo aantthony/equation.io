@@ -9,8 +9,41 @@
 typealias Units = [UInt16]
 
 extension String {
-  init(_ units: ArraySlice<UInt16>) { self.init(decoding: units, as: UTF16.self) }
-  init(_ units: Units) { self.init(decoding: units, as: UTF16.self) }
+  init(_ units: ArraySlice<UInt16>) { self = utf16String(units) }
+  init(_ units: Units) { self = utf16String(units[...]) }
+}
+
+/// A string from UTF-16 code units. Rows are nearly always ASCII, and an
+/// ASCII run is its own UTF-8: copied byte for byte, it skips the standard
+/// library's generic transcoding (which in WebAssembly is unspecialized).
+func utf16String(_ units: ArraySlice<UInt16>) -> String {
+  units.withUnsafeBufferPointer { src in
+    for c in src where c >= 0x80 { return String(decoding: src, as: UTF16.self) }
+    return String(unsafeUninitializedCapacity: src.count) { dst in
+      for i in 0..<src.count { dst[i] = UInt8(truncatingIfNeeded: src[i]) }
+      return src.count
+    }
+  }
+}
+func utf16String(_ units: Units) -> String { utf16String(units[...]) }
+
+/// A string's UTF-16 code units (`Array(text.utf16)`), widened straight
+/// from its UTF-8 when that is ASCII. (Concrete, not generic over
+/// StringProtocol: unspecialized, the generic looks up metadata per call.)
+func utf16Units(_ text: String) -> Units {
+  var text = text
+  return text.withUTF8 { asciiUnits($0) } ?? Array(text.utf16)
+}
+func utf16Units(_ text: Substring) -> Units {
+  var text = text
+  return text.withUTF8 { asciiUnits($0) } ?? Array(text.utf16)
+}
+@inline(__always) private func asciiUnits(_ src: UnsafeBufferPointer<UInt8>) -> Units? {
+  for c in src where c >= 0x80 { return nil }
+  return Units(unsafeUninitializedCapacity: src.count) { dst, n in
+    for i in 0..<src.count { dst[i] = UInt16(src[i]) }
+    n = src.count
+  }
 }
 
 /// The ASCII code unit of a character literal.
@@ -32,7 +65,7 @@ func jsTrimEnd(_ u: ArraySlice<UInt16>) -> ArraySlice<UInt16> {
 func jsTrim(_ u: ArraySlice<UInt16>) -> ArraySlice<UInt16> { jsTrimEnd(jsTrimStart(u)) }
 
 func jsTrimmed(_ text: String) -> String {
-  let u = Array(text.utf16)
+  let u = utf16Units(text)
   return String(jsTrim(u[...]))
 }
 
@@ -58,7 +91,7 @@ public func splitStatements(_ text: String) -> [String] {
   var prev: UInt16 = 0
   // \r\n and a lone \r are both a newline.
   var units: Units = []
-  let raw = Array(text.utf16)
+  let raw = utf16Units(text)
   var k = 0
   while k < raw.count {
     if raw[k] == 0x0D {
@@ -101,7 +134,7 @@ public func splitStatements(_ text: String) -> [String] {
 /// offset, or nil. A row that starts with `#` is a comment row, not a row
 /// with a note; a `#` in quoted text is data.
 public func noteStart(_ text: String) -> Int? {
-  noteStart(Array(text.utf16))
+  noteStart(utf16Units(text))
 }
 
 func noteStart(_ u: Units) -> Int? {
@@ -123,7 +156,7 @@ func noteStart(_ u: Units) -> Int? {
 
 /// A row's math, without its trailing `# note`.
 public func stripNote(_ text: String) -> String {
-  let u = Array(text.utf16)
+  let u = utf16Units(text)
   guard let at = noteStart(u) else { return text }
   return String(jsTrimEnd(u[..<at]))
 }
@@ -133,7 +166,7 @@ public func stripNote(_ text: String) -> String {
 /// color: `# fed` and `# 100 samples` stay plain notes. Channels in 0–1, as
 /// the palette's are; nil for no (or a malformed) color.
 public func noteColor(_ text: String) -> SIMD3<Float>? {
-  let u = Array(text.utf16)
+  let u = utf16Units(text)
   guard let at = noteStart(u) else { return nil }
   func hexValue(_ c: UInt16) -> Int? {
     switch c {
@@ -160,7 +193,7 @@ public func noteColor(_ text: String) -> SIMD3<Float>? {
 /// `code` with `old`'s trailing note carried over, for writers that rebuild a
 /// row's math (a slider drag) and must not drop the note.
 public func keepNote(_ old: String, _ code: String) -> String {
-  let u = Array(old.utf16)
+  let u = utf16Units(old)
   guard let at = noteStart(u) else { return code }
   return "\(code) \(String(u[at...]))"
 }

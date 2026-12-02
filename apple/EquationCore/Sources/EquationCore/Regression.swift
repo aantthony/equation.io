@@ -92,8 +92,8 @@ func tildeRow(_ u: Units, _ declared: Set<String>) -> TildeRow? {
     head.space()
     if head.atEnd || head.peek == 0x28 { law = distFamily(spelled) != nil && !isModelName(spelled) }
   }
-  let bareExp = String(decoding: rhs, as: UTF16.self).lowercased() == "exp"
-  let data = declared.contains(canonicalName(String(decoding: lhs, as: UTF16.self)))
+  let bareExp = utf16String(rhs).lowercased() == "exp"
+  let data = declared.contains(canonicalName(utf16String(lhs)))
   // /[.[\](+*/-]/
   let expression = lhs.contains { [0x2E, 0x5B, 0x5D, 0x28, 0x2B, 0x2A, 0x2F, 0x2D].contains($0) }
   return TildeRow(lhs: lhs, rhs: rhs, tilde: tilde, regression: !law && !bareExp && (data || expression))

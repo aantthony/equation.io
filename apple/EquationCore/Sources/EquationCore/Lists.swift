@@ -1206,9 +1206,9 @@ private func splitComma(_ s: String) -> [String] {
 
 /// The part of a dotted name before its first dot (`name.split('.')[0]`).
 func dottedHead(_ name: String) -> String {
-  let u = Array(name.utf16)
+  let u = utf16Units(name)
   guard let dot = u.firstIndex(of: unit(".")) else { return name }
-  return String(decoding: u[..<dot], as: UTF16.self)
+  return utf16String(u[..<dot])
 }
 
 /// A function applied per member of its list arguments ([map], `lowerMap`):
@@ -1365,12 +1365,12 @@ func orderMessage(_ name: String, _ idx: Expr, _ points: Bool) -> String {
     case .var(let name): name
     default: "k"
     }
-  let u = Array(name.utf16)
+  let u = utf16Units(name)
   let sorted: String
   if points {
     sorted = "sort(\(name), \(name).x)"
   } else if let dot = u.firstIndex(of: unit(".")), dot > 0 {
-    sorted = "sort(\(name), \(String(decoding: u[..<dot], as: UTF16.self)).row)"
+    sorted = "sort(\(name), \(utf16String(u[..<dot])).row)"
   } else {
     sorted = "sort(\(name))"
   }
@@ -1580,9 +1580,9 @@ private func comparisonValue(_ e: Expr, _ ctx: Ctx) throws -> Low {
     }
     // A member column (P.x) belongs to the list it is read from.
     if case .var(let name) = n {
-      let u = Array(name.utf16)
+      let u = utf16Units(name)
       if let dot = u.lastIndex(of: unit(".")), dot > 0 {
-        let base = String(decoding: u[..<dot], as: UTF16.self)
+        let base = utf16String(u[..<dot])
         do {
           let low = try lower(.var(base), ctx)
           if low.isSeq, same(low.own, axes) { return low }

@@ -93,7 +93,7 @@ func shadowedNames<S: Sequence>(_ names: S) -> Set<String> where S.Element == St
 }
 
 /// A row written `name := …` (or `f(x) := …`, `a' := …`): explicitly a definition.
-func isExplicitDefinition(_ text: String) -> Bool { explicitAssignment(Array(text.utf16)) != nil }
+func isExplicitDefinition(_ text: String) -> Bool { explicitAssignment(utf16Units(text)) != nil }
 
 /// The row with its `:=` read as `=`, for the scanners that match a row's
 /// shape (definitions, data files, random variables) — the same row either way.
@@ -103,7 +103,7 @@ func asAssignment(_ text: Units) -> Units {
 }
 
 func asAssignment(_ text: String) -> String {
-  let u = Array(text.utf16)
+  let u = utf16Units(text)
   guard let at = explicitAssignment(u) else { return text }
   return String(Array(u[..<at.lowerBound]) + [unit("=")] + Array(u[at.upperBound...]))
 }
@@ -137,7 +137,7 @@ struct RowScanner {
   /// Where the scan stops: the end of the text, or of the stretch being read.
   let end: Int
 
-  init(_ text: String) { self.init(Array(text.utf16)) }
+  init(_ text: String) { self.init(utf16Units(text)) }
   init(_ units: Units, _ range: Range<Int>? = nil) {
     u = units
     i = range?.lowerBound ?? 0
@@ -174,7 +174,7 @@ struct RowScanner {
 
   /// Literal ASCII text.
   mutating func eat(word: String) -> Bool {
-    let w = Array(word.utf16)
+    let w = utf16Units(word)
     guard i + w.count <= end, Array(u[i..<(i + w.count)]) == w else { return false }
     i += w.count
     return true
@@ -297,7 +297,7 @@ func scanOpen(_ text: Units) -> (name: String, wellFormed: Bool, file: String, h
     while let c = s.peek, isDigit(c) || (0x61...0x66).contains(c | 0x20) { s.i += 1 }
     // At least `HASH_TOKEN_LEN` digits, because a row is resolved by hash prefix.
     guard (HASH_TOKEN_LEN...64).contains(s.i - start) else { return (name, false, "", "") }
-    hash = String(decoding: s.u[start..<s.i].map { isDigit($0) ? $0 : $0 | 0x20 }, as: UTF16.self)
+    hash = utf16String(s.u[start..<s.i].map { isDigit($0) ? $0 : $0 | 0x20 })
     s.space()
   }
   guard s.eat(")") else { return (name, false, "", "") }
@@ -366,7 +366,7 @@ private func mentionsIntervalCall(_ rhs: String) -> Bool {
 public func scanDefinition(_ source: String) -> Definition? {
   // `a := …` says outright what `a = …` leaves to the name: this is a
   // definition, so it may claim e, i, w, pi or t too.
-  let units = Array(source.utf16)
+  let units = utf16Units(source)
   let explicit = explicitAssignment(units) != nil
   func claimable(_ n: String) -> Bool { nameable(n) || (explicit && redefinable.contains(n)) }
   let text = unbraceTerm(explicit ? asAssignment(units) : units)
@@ -424,7 +424,7 @@ public func scanDefinition(_ source: String) -> Definition? {
 /// Why a row that reads as a binder, `p ∈ A`, binds no name: the name is the
 /// language's. Nil when it is not such a row.
 func takenBinder(_ text: String, _ valueNames: Set<String> = []) -> String? {
-  guard let m = scanDraw(Array(text.utf16)) else { return nil }
+  guard let m = scanDraw(utf16Units(text)) else { return nil }
   let n = canonicalName(m.name)
   if nameable(n) { return nil }
   // After `i := 3`, i is the document's, defined once already.
@@ -439,7 +439,7 @@ func takenBinder(_ text: String, _ valueNames: Set<String> = []) -> String? {
 /// The name a row tried to define when that name is taken by the language:
 /// `e = 0.6` or `d(x) = …` look like a slider or a function but are not one.
 func takenDefinitionName(_ text: String) -> String? {
-  let u = Array(text.utf16)
+  let u = utf16Units(text)
   guard let written = scanFn(u)?.name ?? scanConst(u)?.name else { return nil }
   let n = canonicalName(written)
   return n == "d" || n == "e" || n == "pi" || n == "i" ? n : nil
@@ -494,7 +494,7 @@ private func scanFnArgs(_ text: Units) -> (name: String, args: String)? {
 /// reserved name is no definition: `u(x, y) = …` reads as u times a point
 /// (`reservedFnHint`). Nil for any other row.
 func reservedFnHint(_ text: String) -> String? {
-  guard let m = scanFnArgs(Array(text.utf16)) else { return nil }
+  guard let m = scanFnArgs(utf16Units(text)) else { return nil }
   let n = canonicalName(m.name)
   guard let meaning = reservedFnMeaning[n] else { return nil }
   return "\(n)(\(m.args)) reads as \(n) times (\(m.args)), since \(n) is \(meaning). To define a function, use "
@@ -506,7 +506,7 @@ func reservedFnHint(_ text: String) -> String? {
 /// left side names nothing (`explicitDefinitionError`). Nil for a row that
 /// is no `:=`, or defines.
 func explicitDefinitionError(_ text: String) -> String? {
-  let units = Array(text.utf16)
+  let units = utf16Units(text)
   guard explicitAssignment(units) != nil, scanDefinition(text) == nil else { return nil }
   let row = asAssignment(units)
   // (A row that means to open a file and does not say so explains itself: `badTableRow`.)
@@ -671,9 +671,11 @@ func buildDefs(
     opts.consts = { numEnv[$0] }
     opts.boundConsts = boundConsts
     // Live too: list names accumulate as definitions are processed.
-    opts.isList = { [defs] in isListName(defs, $0) }
-    opts.getList = listGetter(defs)
-    opts.indexIssue = { [defs] index, target in indexIssue(index, defs, target) }
+    // (One snapshot, shared: each closure capturing `defs` would copy it whole.)
+    let snapshot = DefsSnapshot(defs)
+    opts.isList = { isListName(snapshot.defs, $0) }
+    opts.getList = { try listLookup(snapshot.defs, $0) }
+    opts.indexIssue = { index, target in indexIssue(index, snapshot.defs, target) }
     if !seq.sequences.isEmpty { opts.sequenceTerm = { [unowned seq] in try seq.resolve($0, $1, $2) } }
     return opts
   }
@@ -1385,7 +1387,7 @@ func buildDefs(
     }
     func failedRef(_ refs: NameSet) -> String? {
       for name in refs {
-        let u = Array(name.utf16)
+        let u = utf16Units(name)
         let head = u.firstIndex(of: unit(".")).map { String(u[..<$0]) } ?? name
         if known.contains(head) && !present(head) { return ownerOf(head) }
       }

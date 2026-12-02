@@ -102,7 +102,7 @@ struct Resolver {
   /// A differential's name: d and one letter, Latin or Greek (dx, dθ).
   private func dVarName(_ n: Expr) -> String? {
     guard case .var(let name) = n else { return nil }
-    let u = Array(name.utf16)
+    let u = utf16Units(name)
     guard u.count == 2, u[0] == unit("d"), isNameLetter(u[1]) else { return nil }
     return String(u[1...])
   }
@@ -168,7 +168,7 @@ struct Resolver {
     // A component that does not exist — F_1 of a function F, G_1 of a point
     // whose components are G_x, G_y — would differentiate to 0.
     for name in freeVars(e) {
-      let u = Array(name.utf16)
+      let u = utf16Units(name)
       // /^(.+)_[^_]+$/: the base before the last underscore.
       guard let cut = u.lastIndex(of: unit("_")), cut > 0, cut < u.count - 1 else { continue }
       let base = String(u[..<cut])
@@ -223,7 +223,7 @@ struct Resolver {
 
   /// `P.x` of one named point is its coordinate P_x (`pointCoord`).
   func pointCoord(_ name: String) -> Expr? {
-    let u = Array(name.utf16)
+    let u = utf16Units(name)
     guard let dot = u.lastIndex(of: unit(".")), dot > 0,
       let k = coordNames.firstIndex(of: String(u[(dot + 1)...]))
     else { return nil }

@@ -99,7 +99,7 @@ func splitSumChain(_ e: Expr) -> SumChain? {
 /// (lib/defs.ts `dVarName`).
 func differentialName(_ e: Expr) -> String? {
   guard case .var(let name) = e else { return nil }
-  let u = Array(name.utf16)
+  let u = utf16Units(name)
   guard u.count == 2, u[0] == unit("d"), isNameLetter(u[1]) else { return nil }
   return String(u[1...])
 }
@@ -180,8 +180,8 @@ func substIdx(_ e: Expr, _ idx: String, _ val: Expr) -> Expr {
   case .var(let name):
     if name == idx { return val }
     // A subscript written with the index names a term: a_n at n = 3 is a_3.
-    let u = Array(name.utf16)
-    let w = Array(idx.utf16)
+    let u = utf16Units(name)
+    let w = utf16Units(idx)
     if u.count == w.count + 2, u[1] == unit("_"), Array(u[2...]) == w, isNameLetter(u[0]),
       case .num(let k) = val, JS.isInteger(k), k >= 0
     {

@@ -153,7 +153,7 @@ public struct DocumentAnalysis: Equatable, Sendable {
 /// The names a row writes: maximal runs of name characters, canonicalized
 /// (the tokenizer's identifier rule, so `2X` names X and `X2` is its own name).
 func writtenNames(_ text: String) -> [String] {
-  let u = Array(text.utf16)
+  let u = utf16Units(text)
   var out: [String] = []
   var i = 0
   while i < u.count {
@@ -173,7 +173,7 @@ func writtenNames(_ text: String) -> [String] {
 /// point A, a_3 of the sequence a.
 private func touches(_ name: String, _ names: Set<String>) -> Bool {
   if names.contains(name) { return true }
-  let u = Array(name.utf16)
+  let u = utf16Units(name)
   for (k, c) in u.enumerated() where c == unit("_") && k > 0 {
     if names.contains(String(u[..<k])) { return true }
   }
@@ -184,7 +184,7 @@ private func touches(_ name: String, _ names: Set<String>) -> Bool {
 /// `a_j = 1/j^2` is a sequence, but `T_c = 300` and `k_B = 1.38` are
 /// subscripted constants.
 func usesIndex(_ u: Units, _ index: String) -> Bool {
-  let w = Array(index.utf16)
+  let w = utf16Units(index)
   guard !w.isEmpty, u.count >= w.count else { return false }
   for start in 0...(u.count - w.count) where Array(u[start..<(start + w.count)]) == w {
     if start > 0, isWrittenName(u[start - 1]) { continue }
@@ -266,7 +266,7 @@ func prepareDocument(_ sources: [String], files: DataFiles? = nil) -> PreparedDo
     } else if let fit = random.regressions[i] {
       // A fit is a definition of its coefficients (RegressionRows.swift).
       scanned[i] = .regression(
-        name: "~\(i)", lhs: String(decoding: fit.lhs, as: UTF16.self), rhs: String(decoding: fit.rhs, as: UTF16.self))
+        name: "~\(i)", lhs: utf16String(fit.lhs), rhs: utf16String(fit.rhs))
     } else if seqScans[i] != nil {
       // Sequence and recurrence rows (a_n = …, a_{n+1} = …) are plots, not definitions.
     } else {
@@ -882,9 +882,9 @@ private func analyzeRows(_ sources: [String], _ document: PreparedDocument) -> D
       for name in writtenNames(texts[i]) {
         namedByUnsupported.insert(boundName(name, valueNames))
         // The slider a term is read at: the k of a_k.
-        let u = Array(name.utf16)
-        if u.count > 2, u[1] == unit("_"), sequences.sequences[String(decoding: u[..<1], as: UTF16.self)] != nil {
-          namedByUnsupported.insert(String(decoding: u[2...], as: UTF16.self))
+        let u = utf16Units(name)
+        if u.count > 2, u[1] == unit("_"), sequences.sequences[utf16String(u[..<1])] != nil {
+          namedByUnsupported.insert(utf16String(u[2...]))
         }
       }
     }
