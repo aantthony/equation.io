@@ -188,7 +188,7 @@ private struct MetalCanvasView {
     canvas.model = model
     // A replaced document opens as a new graph: reframed, its clock at zero.
     if let shown = coordinator.generation, shown != generation { canvas.open() }
-    canvas.content = content
+    canvas.show(content)
     canvas.theme = theme
     coordinator.generation = generation
     coordinator.model = model

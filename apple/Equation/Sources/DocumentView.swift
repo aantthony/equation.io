@@ -12,6 +12,7 @@ struct DocumentView: View {
   /// so the graph groups a gesture's rewrites into one step there.
   var registersUndo = false
   @Environment(\.undoManager) private var undoManager
+  @Environment(\.colorScheme) private var colorScheme
   @State private var model = GraphModel()
   @State private var chat = GraphChat()
   /// The window's way in for data files: the importer, a drop, a row that asks for its file.
@@ -28,7 +29,13 @@ struct DocumentView: View {
 
   var body: some View {
     let _ = connectChat()
-    content
+    // Read once, here, for the graph and the equations both: a row the graph
+    // rewrites (a dragged point) reaches the editor with its new status, in
+    // one update, not the text now and the status a turn later.
+    let theme = colorScheme == .dark ? GraphTheme.dark : .light
+    let analysis = GraphAnalysis(
+      rows: document.rows, theme: theme, previous: model.slots, toggles: model.toggles, files: document.files)
+    content(analysis, theme)
       .focusedSceneValue(\.graphDocument, $document)
       .focusedSceneValue(\.graphModel, model)
       .focusedSceneValue(\.graphLibrary, library)
@@ -74,11 +81,11 @@ struct DocumentView: View {
       }
   }
 
-  @ViewBuilder private var content: some View {
+  @ViewBuilder private func content(_ analysis: GraphAnalysis, _ theme: GraphTheme) -> some View {
     #if os(iOS)
       if sizeClass == .compact {
         StackedLayout {
-          GraphView(document: $document, model: model)
+          GraphView(document: $document, analysis: analysis, theme: theme, model: model)
         } header: {
           Text(title).font(.headline).lineLimit(1)
           Spacer()
@@ -90,20 +97,20 @@ struct DocumentView: View {
           ask.labelStyle(.iconOnly)
           share.labelStyle(.iconOnly)
         } editor: {
-          editor
+          editor(analysis)
         }
       } else {
-        split
+        split(analysis, theme)
       }
     #else
-      split
+      split(analysis, theme)
     #endif
   }
 
-  private var editor: some View {
+  private func editor(_ analysis: GraphAnalysis) -> some View {
     EquationEditor(
       document: $document,
-      status: model.shown,
+      status: model.shown(analysis.status),
       slide: { [model] row, value in model.setSlider(row: row, to: value) },
       slid: { [model] in model.endGesture() },
       flip: { [model] row, toggle in model.flip(toggle, row: row) },
@@ -168,9 +175,9 @@ struct DocumentView: View {
     )
   }
 
-  private var split: some View {
+  private func split(_ analysis: GraphAnalysis, _ theme: GraphTheme) -> some View {
     NavigationSplitView(columnVisibility: $columns) {
-      editor
+      editor(analysis)
         .navigationTitle(title)
         .navigationSplitViewColumnWidth(min: 260, ideal: 340, max: 520)
         #if os(iOS)
@@ -193,7 +200,7 @@ struct DocumentView: View {
       // Laid out beside the sidebar, not under it, so splits, centering and
       // zoom use the graph you can see; the system mirrors and blurs its edge
       // under the sidebar's glass. Top and bottom still run to the edges.
-      GraphView(document: $document, model: model)
+      GraphView(document: $document, analysis: analysis, theme: theme, model: model)
         .backgroundExtensionEffect()
         .ignoresSafeArea(edges: .vertical)
         .toolbar {

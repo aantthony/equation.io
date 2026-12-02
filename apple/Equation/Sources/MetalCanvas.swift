@@ -68,6 +68,9 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
   private var glide: Task<Bool, Never>?
   /// A hand is on the graph or a move is in flight: what is written meanwhile is one gesture's.
   var busy: Bool { held || glide != nil }
+  /// The rows a drag is drawing that the document does not have yet (`move`).
+  private var ahead: [String]?
+  private var catchUp: Task<Void, Never>?
   private var spinEase: Task<Void, Never>?
   private var refine: Task<Void, Never>?
   private var writeback: Task<Void, Never>?
@@ -112,6 +115,9 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
   /// every state at its start.
   func open() {
     stopMoves()
+    catchUp?.cancel()
+    catchUp = nil
+    ahead = nil
     writeback?.cancel()
     writeback = nil
     moved = []
@@ -426,7 +432,7 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
     // A mapped axis panned past what its map can name (ln(X) left of X = 0)
     // has no row to write: the row keeps the last window it could.
     if mapped {
-      let read = analyzeDeep(lines)
+      let read = reading(lines)
       for change in changed where read.rows[change.row].error != nil { lines[change.row] = change.was }
       changed.removeAll { lines[$0.row] == $0.was }
     }
@@ -716,6 +722,7 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
   func began(at p: CGPoint, pan: Bool, radius: Double = grabRadius) {
     stopMoves()
     // Whatever was being written is its own undo step; this gesture is the next.
+    settle()
     flushWriteback()
     model?.endGesture()
     held = true
@@ -732,6 +739,49 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
     redraw()
   }
 
+  /// A dragged point's rows, drawn now and written a moment later. A write
+  /// goes round the whole window (the document, the equations' text laid out
+  /// and drawn again), which is several times the work of the frame itself:
+  /// the graph keeps up with the hand, and the document and the equations
+  /// with the graph ten times a second, and when the hand lets go.
+  private func move(to next: [String]) {
+    guard let model else { return }
+    guard let content, let drawn = model.read(next) else { return model.gestureEdit(next) }
+    ahead = next
+    self.content = drawn.clear(of: content.panels.clear)
+    redraw()
+    guard catchUp == nil else { return }
+    catchUp = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(100))
+      guard let self, !Task.isCancelled else { return }
+      self.catchUp = nil
+      if let ahead = self.ahead { self.model?.gestureEdit(ahead) }
+    }
+  }
+
+  /// Write what a drag has drawn and the document does not have yet.
+  private func settle() {
+    catchUp?.cancel()
+    catchUp = nil
+    if let ahead { model?.gestureEdit(ahead) }
+    ahead = nil
+  }
+
+  /// The window's reading of the document, to draw: not one from before the
+  /// rows a drag is showing now, which would put its point back a step.
+  func show(_ incoming: GraphContent) {
+    if let ahead, incoming.sources != ahead { return }
+    content = incoming
+  }
+
+  /// What the rows read as. The graph on screen is that reading already,
+  /// unless the last rewrite has not come back round yet: every move of a
+  /// drag would otherwise read the whole document twice.
+  private func reading(_ lines: [String]) -> DocumentAnalysis {
+    if let content, content.sources == lines { return content.analysis }
+    return analyzeDeep(lines)
+  }
+
   /// The pointer moved to `p`, by (dx, dy) points since it last did.
   func dragged(to p: CGPoint, dx: Double, dy: Double) {
     guard held else { return }
@@ -742,10 +792,10 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
       if spatial(active) {
         // Along the surface, to the pixel there; held where the pointer leaves it.
         guard case .row(let row) = grab.target, let on = surface(at: p, in: active), let hit = on.hit else { return }
-        let lines = model.rows()
-        let moved = analyzeDeep(lines).movingPoint(
+        let lines = ahead ?? model.rows()
+        let moved = reading(lines).movingPoint(
           row: row, to: hit.x, hit.y, upp: on.units(hit.x, hit.y), pinned: on.reads, in: lines)
-        if let moved { model.gestureEdit(moved) }
+        if let moved { move(to: moved) }
         return
       }
       let view = viewport.states[active].view
@@ -764,12 +814,12 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
           // the pointer is, and written as the row's pair (web/main.ts `coordinatePointWriter`).
           var env = graph.environment(at: viewport.time, run: run)
           env["t"] = viewport.time
-          let lines = model.rows()
-          let read = analyzeDeep(lines)
+          let lines = ahead ?? model.rows()
+          let read = reading(lines)
           let pinned = content.reads(read.coordinateNames(row: row) ?? [])
           let moved = read.movingCoordinatePoint(
             row: row, to: to.x, to.y, upp: upp, env: env, pinned: pinned, in: lines)
-          if let moved { model.gestureEdit(moved) }
+          if let moved { move(to: moved) }
         }
         return
       }
@@ -793,11 +843,9 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
         if let y = carried(maps.y, to.y, view.uppY) { (to.y, upp.y) = (y, 0) }
         guard to.x.isFinite, to.y.isFinite else { return }
       }
-      // The rows as they are now: the last move's rewrite may not have come back round yet.
-      let lines = model.rows()
-      if let next = analyzeDeep(lines).movingPoint(row: row, to: to.x, to.y, upp: upp, in: lines) {
-        model.gestureEdit(next)
-      }
+      // The rows as the graph shows them: the document may not have this drag's last moves yet.
+      let lines = ahead ?? model.rows()
+      if let next = reading(lines).movingPoint(row: row, to: to.x, to.y, upp: upp, in: lines) { move(to: next) }
       return
     }
     drag(panel: active, dx: dx, dy: dy)
@@ -810,6 +858,7 @@ final class MetalCanvas: MTKView, MTKViewDelegate {
     if grab != nil {
       grab = nil
       viewport.hot = nil
+      settle()
       model?.endGesture()
       redraw()
       return

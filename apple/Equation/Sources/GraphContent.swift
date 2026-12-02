@@ -142,6 +142,9 @@ struct GraphContent: Equatable {
   /// One per panel.
   var framing: [PanelFraming]
   var toggles: RowToggles
+  /// The rows `analysis` is a reading of, as written: a gesture that
+  /// rewrites them reads them from here (MetalCanvas `reading`).
+  var sources: [String] = []
   /// In a graph that moves, each row's readout as it opens (`notes`).
   private var readouts: [Int: OpeningReadout] = [:]
 

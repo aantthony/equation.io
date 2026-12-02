@@ -17,7 +17,10 @@ final class GraphModel {
   /// editor shows them over `status`; Ask reads `status` alone.
   var notes: [Int: RowNote] = [:]
   /// The rows' status as the editor shows it.
-  var shown: [RowStatus] {
+  var shown: [RowStatus] { shown(status) }
+
+  /// A reading's status as the editor shows it: with what the frames say.
+  func shown(_ status: [RowStatus]) -> [RowStatus] {
     guard !notes.isEmpty else { return status }
     var out = status
     for (row, note) in notes where row < out.count && out[row].error == nil {
@@ -40,6 +43,10 @@ final class GraphModel {
   @ObservationIgnored var rows: () -> [String] = { [] }
   @ObservationIgnored var ids: () -> [Int] = { [] }
   @ObservationIgnored var edit: ([String]) -> Void = { _ in }
+  /// What the graph would draw were the document's rows these: a drag draws
+  /// its rows before it writes them (MetalCanvas `move`). Nil if they are
+  /// not the document's rows rewritten, one for one.
+  @ObservationIgnored var read: ([String]) -> GraphContent? = { _ in nil }
   #if DEBUG
     /// EQUATION_SCRIPT's way to the window's data files and its document's
     /// bytes (DocumentView sets these; GraphGestures.swift plays them).
@@ -266,6 +273,7 @@ struct GraphAnalysis: Equatable {
       }
     }
     content = GraphContent(analysis, colors: colored.colors, toggles: shown, theme: theme)
+    content.sources = texts
     slots = colored.slots
     // An orbit that cannot be integrated says so on its row, as the site sets it when it draws.
     var orbitErrors: [Int: String] = [:]
@@ -302,13 +310,12 @@ struct GraphAnalysis: Equatable {
 /// The graph, drawn in Metal (MetalGraphView.swift).
 struct GraphView: View {
   @Binding var document: GraphDocument
+  /// The window's reading of the rows (DocumentView), which the editor shows too.
+  var analysis: GraphAnalysis
+  var theme: GraphTheme
   var model: GraphModel
-  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
-    let theme = colorScheme == .dark ? GraphTheme.dark : .light
-    let analysis = GraphAnalysis(
-      rows: document.rows, theme: theme, previous: model.slots, toggles: model.toggles, files: document.files)
     let _ = connect(analysis, theme)
     MetalGraphView(content: analysis.content, theme: theme, generation: document.generation, model: model)
       .onChange(of: analysis.status, initial: true) { _, status in model.status = status }
@@ -323,6 +330,14 @@ struct GraphView: View {
     model.rows = { document.wrappedValue.rows.map(\.text) }
     model.ids = { document.wrappedValue.rows.map(\.id) }
     model.edit = { lines in document.wrappedValue.setLines(lines) }
+    model.read = { [weak model] lines in
+      let rows = document.wrappedValue.rows
+      guard let model, rows.count == lines.count else { return nil }
+      return GraphAnalysis(
+        rows: zip(rows, lines).map { GraphRow(id: $0.id, text: $1) }, theme: theme, previous: model.slots,
+        toggles: model.toggles, files: document.wrappedValue.files
+      ).content
+    }
     model.slide = { [weak model] index, value in
       var lines = document.wrappedValue.rows.map(\.text)
       guard lines.indices.contains(index),
