@@ -1163,6 +1163,9 @@ export interface ResolveOpts {
   tupleRun?: (name: string) => import('./seq.ts').TupleRun | null;
   /** Definition values cannot contain row-only motion trails. */
   inDefinition?: boolean;
+  /** support(P, n), width(P, n) and meanwidth(P) written out as numbers, for
+   *  a reduction that measures a set through them (lib/measure.ts). */
+  convex?: (e: Expr) => Expr;
   /** Numeric constant values, used to evaluate Σ/Π bounds at expansion time. */
   consts?: Record<string, number>;
   /** Out: constant names referenced by Σ/Π bounds (their sliders snap to integers). */
@@ -2030,6 +2033,7 @@ function rx(e: Expr, ctx: Ctx): Expr {
           },
           integrate: (body, v, lo, hi) => integral(body, v, lo, hi, ctx, true),
           consts: ctx.opts.consts,
+          convex: ctx.opts.convex,
           isList: ctx.opts.isList,
           bound: n => !!ctx.opts.params?.has(n) || !!ctx.opts.openVars?.has(n),
         });
@@ -2326,6 +2330,7 @@ export function buildDefs(raw: Definition[], tables?: TableSource, sequences: Se
     interval: n => defs.intervals.get(n),
     multivector: n => defs.multivectors.get(n),
     complex: n => defs.complexes.get(n),
+    convex: e => lowerObjects(e, defs, ropts, true),
   };
 
   const parsed = new Map<string, Expr>();

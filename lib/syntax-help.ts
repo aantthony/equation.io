@@ -123,6 +123,12 @@ const signatures: Record<string, [string, string]> = {
     'Vector cross product; cross(n) alone is the rotation generator about n, as in e^(a cross(n)) v',
   ],
   hull: ['hull(A, B, C, …) or hull(P)', 'Convex hull of points or a point list: a filled polygon in 2D, a solid in 3D'],
+  support: ['support(P, n)', 'How far the points P reach along n: the largest dot product p · n'],
+  width: ['width(P, n)', 'Length of the shadow of the points P on a line along n'],
+  meanwidth: [
+    'meanwidth(A, B, C, …) or meanwidth(P)',
+    'Mean width of the convex hull: its width averaged over all directions, so a segment has its length and a plane hull half its perimeter',
+  ],
   rotate: [
     'rotate(P, angle), rotate(P, angle, center), rotate(P, angle, axis) or rotate(X, M)',
     'Turn a point: about the origin or a center in 2D, about an axis in 3D; or move X by the motor M',

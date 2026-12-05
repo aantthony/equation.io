@@ -5,6 +5,7 @@ import { mapChildren } from './expr.ts';
 import { tensorNode, tensorOfNode } from './tensor.ts';
 import { flatOfNode, isPoint, pointCoords } from './pga.ts';
 import { exceedsNodes } from './size.ts';
+import { lowerConvex, mentionsConvex } from './convex.ts';
 import { hasInterval } from './interval.ts';
 /** Lift lists in object positions before scalar geometry lowering. Existing
  * data/reduction paths get first refusal so large CSVs remain typed arrays. */
@@ -258,6 +259,33 @@ export function lowerObjects(e: Expr, defs: ValueDefinitions, opts: ResolveOpts 
     }
     return null;
   };
+  // support(P, n), width(P, n) and meanwidth(P) take their points whole — a
+  // list, computed or not, a figure, or points written out — and are written
+  // out here, before anything reads P as one member per point (lib/convex.ts).
+  if (!exceedsNodes(e, 32768) && mentionsConvex(e)) {
+    const pointsOf = (arg: Expr): Expr[][] | null => {
+      // meanwidth(hull(P)), width(segment(A, B), n): a figure is its points.
+      if (arg.kind === 'call' && POINT_FIGURES.has(arg.name)) {
+        const each = arg.args.map(pointsOf);
+        return each.length && each.every(p => p) ? each.flatMap(p => p!) : null;
+      }
+      let items = (matrixRows(arg) ?? listValue(arg))?.items;
+      if (!items) {
+        try {
+          const value = lowerObjects(arg, defs, opts, true);
+          items = value.kind === 'list' ? value.items : [value];
+        } catch {
+          return null;
+        }
+      }
+      const points = tupleItems(items);
+      return points.length &&
+        points.every(p => p.kind === 'vec' && p.items.every(c => !['vec', 'list', 'data', 'lazy'].includes(c.kind)))
+        ? points.map(p => [...(p as Expr & { kind: 'vec' }).items])
+        : null;
+    };
+    e = lowerConvex(e, pointsOf);
+  }
   // A transformed figure. A list in the TRANSFORM is one figure per element —
   // e^(th J) hull(P) is a rosette of hulls, not the hull of every copy — so
   // those expand first, around the figure; then the transform moves inside.

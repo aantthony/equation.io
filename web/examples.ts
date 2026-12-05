@@ -586,6 +586,80 @@ export const EXAMPLES: Array<[string, Array<[string, string, string]>]> = [
   ],
   // Multivectors draw grade by grade: vectors as arrows, bivectors as
   // oriented discs, trivectors as cubes; quaternions are the even ones.
+  // The geometry of "Euclidean geometry in the asymptotic spectrum of
+  // tensors": a wire between two sites costs their distance, and a bit shared
+  // by a set of sites costs the mean width of their convex hull.
+  [
+    'mean width + tensor prices',
+    [
+      [
+        'one shared bit vs three wires',
+        'A = (-3, -1); B = (3, -1); C = (0, 3); q = 2; ' +
+          '# a label shared by all three sites costs the mean width: half the perimeter; hull(A, B, C); ' +
+          'meanwidth(A, B, C) log2(q); --- right; ' +
+          '# three independent wires cost the whole perimeter; segment(A, B); segment(B, C); segment(C, A); ' +
+          '(|A - B| + |B - C| + |C - A|) log2(q)',
+        'geometry draggable measure tensor split-view',
+      ],
+      [
+        'mean width: the average shadow',
+        'P = [(-2, -1), (2.5, -1.5), (3, 1), (0.5, 2.5), (-1.5, 1.5)]; hull(P); a = 0.6; n = (cos(a), sin(a)); ' +
+          '# the slab that holds the hull, and its shadow on a line along n; ' +
+          '-support(P, -n) < x cos(a) + y sin(a) < support(P, n); segment(-support(P, -n) n, support(P, n) n); ' +
+          'width(P, n); # averaged over every direction, times pi/2: the mean width; g = interval(0, pi); ' +
+          'pi/2 mean(width(P, (cos(g), sin(g)))); meanwidth(P); --- below 35%; view(x = -0.3..3.45, y = 3..7.5); ' +
+          '(g, width(P, (cos(g), sin(g)))); (a, width(P, n))',
+        'geometry slider measure split-view',
+      ],
+      [
+        'copying a shared bit: free inside the hull',
+        'P = [(-3, -1), (3, -1), (0, 3)]; hull(P); ' +
+          '# what one more copy at (x, y) adds to the price; meanwidth([P, (x, y)]) - meanwidth(P); ' +
+          'meanwidth([P, (x, y)]) = meanwidth(P) + [1, 2, 3]; # drag Z out of the triangle; Z = (1, 0.5); ' +
+          'meanwidth([P, Z]) - meanwidth(P)',
+        'geometry draggable scalar-field implicit tensor',
+      ],
+      [
+        'widths add over Minkowski sums',
+        'P = [(0, 0), (2, 0), (1, 1.6)]; a = 0.5; Q = [(0, 0), 2(cos(a), sin(a)), (-1, 1)]; hull(P + (5.5, 2)); ' +
+          'hull(Q + (6.5, -2)); # every point of P plus every point of Q; hull(P + Q); P + Q; ' +
+          'meanwidth(P) + meanwidth(Q); meanwidth(P + Q)',
+        'geometry list slider measure',
+      ],
+      [
+        'four-point inequality',
+        'A = (-3, -1); B = (2, -2); C = (3, 1.5); D = (-3.5, 2); polygon(A, B, C, D); segment(A, C); ' +
+          'segment(B, D); # the diagonals, squared, are at most the sides, squared; |A - C|^2 + |B - D|^2; ' +
+          '|A - B|^2 + |B - C|^2 + |C - D|^2 + |D - A|^2; ' +
+          '# short by 4 |MN|^2: equal for a parallelogram; M = midpoint(A, C); N = midpoint(B, D); ' +
+          'segment(M, N); 4 |M - N|^2',
+        'geometry draggable measure',
+      ],
+      [
+        'distance is convex along two segments',
+        'A = (-3, -2); B = (3, -1); C = (-2, 2.5); D = (1, 0.5); segment(A, B); segment(C, D); s = (1 + sin(t))/2; ' +
+          'X = A + s (B - A); Y = C + s (D - C); segment(X, Y); --- right 40%; view(x = -0.1..1.1, y = 0..5); ' +
+          '# the distance at s stays under the chord; (u, |A + u (B - A) - C - u (D - C)|); ' +
+          '(u, (1 - u) |A - C| + u |B - D|); (s, |X - Y|)',
+        'geometry draggable animated split-view',
+      ],
+      [
+        'crossing two wires: the rank exponents',
+        'a = 2; b = 1.5; S = a^2 + b^2; view(x = -0.5..4.5, y = -0.5..4); ' +
+          '# across the two cuts the exponents are sqrt(S + δ) and sqrt(S - δ): a circle; δ = interval(-S, S); ' +
+          '(sqrt(S + δ), sqrt(S - δ)); # at δ = 0 both are the hypotenuse of the two wire lengths; ' +
+          'polygon((0, 0), (a, 0), (a, b)); (sqrt(S), sqrt(S)); sqrt(S)',
+        'geometry slider parametric tensor',
+      ],
+      [
+        'mean width of a cube',
+        '# a cube of side 2 is the sum of three segments of length 2; V = ([-1, 1], [-1, 1], [-1, 1]); ' +
+          'W = rotate(V, t/3, (1, 2, 3)); hull(W); meanwidth(W); # its shadow on a line along (1, 1, 1); ' +
+          'width(W, (1, 1, 1)); vector((2.5, 2.5, 2.5))',
+        'geometry 3d animated measure',
+      ],
+    ],
+  ],
   [
     'geometric algebra + quaternions',
     [
@@ -1329,6 +1403,7 @@ export const COVERS: Record<string, string> = {
   'geometry (drag the points)': 'Thébault’s theorem',
   'matrices, rotations + hulls': 'deform a lattice (arrows)',
   tensors: 'Hessian: curvature glyphs',
+  'mean width + tensor prices': 'copying a shared bit: free inside the hull',
   'geometric algebra + quaternions': 'quaternion Julia set (slide s)',
   'vector fields + odes (click to trace)': 'Lorenz field (3D)',
   'vector calculus': 'divergence: sources and sinks',

@@ -1,4 +1,5 @@
 import { notACondition, structuralDiagnostic } from './expr.ts';
+import { MEAN_WIDTH_FN, MEAN_WIDTH_GLSL_MAX } from './mean-width.ts';
 import { diff } from './diff.ts';
 /**
  * Compile a symbolic Expr to a GLSL expression (float-valued).
@@ -48,6 +49,28 @@ export const FN_GLSL: Record<string, string> = {
   [WEIBULL_PDF_FN]: 'eq_weibullpdf',
 };
 
+/**
+ * A call to a real function of real arguments, already compiled. All but one
+ * are `name(a, b, …)`; `[meanwidth]` hands its points over as an array.
+ */
+export function callGLSL(name: string, args: readonly string[]): string {
+  if (name !== MEAN_WIDTH_FN) return `${FN_GLSL[name] ?? name}(${args.join(', ')})`;
+  // (The dimension is a number lowering wrote: 2.0 or 3.0.)
+  if (Number(args[0]) !== 2)
+    throw new Error(
+      'meanwidth of points in space cannot depend on x, y, z, u or v yet — plane points can, and fixed points in space read out.',
+    );
+  const n = (args.length - 1) / 2;
+  if (n > MEAN_WIDTH_GLSL_MAX)
+    throw new Error(
+      `meanwidth of points that depend on x and y takes at most ${MEAN_WIDTH_GLSL_MAX} of them (got ${n}).`,
+    );
+  const points = Array.from({ length: MEAN_WIDTH_GLSL_MAX }, (_, k) =>
+    k < n ? `vec2(${args[1 + 2 * k]}, ${args[2 + 2 * k]})` : 'vec2(0.0)',
+  );
+  return `eq_meanwidth2(vec2[${MEAN_WIDTH_GLSL_MAX}](${points.join(', ')}), ${n})`;
+}
+
 /** Helper functions some expressions need; prepend once to the shader. */
 export const GLSL_PRELUDE = `
 // A real NaN. The literal sqrt(-1.0) is undefined in GLSL and ANGLE
@@ -70,6 +93,34 @@ float eq_normalpdf(float x, float mean, float sd) {
 }
 float eq_normalcdf(float x, float mean, float sd) {
   return 0.5 * (1.0 + eq_erf((x - mean) * 0.7071067811865476 / sd));
+}
+// Half the perimeter of the convex hull of p[0..n-1]: the mean width of plane
+// points (meanWidth in lib/mean-width.ts is the CPU twin). The hull is
+// wrapped from the lowest point, each step taking the point every other lies
+// left of — the farthest, among those in line.
+float eq_meanwidth2(vec2 p[${MEAN_WIDTH_GLSL_MAX}], int n) {
+  int start = 0;
+  for (int i = 1; i < n; i++) {
+    if (p[i].y < p[start].y || (p[i].y == p[start].y && p[i].x < p[start].x)) start = i;
+  }
+  int at = start;
+  float len = 0.0;
+  for (int k = 0; k < n; k++) {
+    int next = at;
+    for (int j = 0; j < n; j++) {
+      if (p[j] == p[at]) continue;
+      if (next == at) { next = j; continue; }
+      vec2 a = p[next] - p[at];
+      vec2 b = p[j] - p[at];
+      float c = a.x * b.y - a.y * b.x;
+      if (c < 0.0 || (c == 0.0 && dot(b, b) > dot(a, a))) next = j;
+    }
+    if (next == at) break;
+    len += distance(p[at], p[next]);
+    at = next;
+    if (p[at] == p[start]) break;
+  }
+  return 0.5 * len;
 }
 float eq_gcd(float a, float b) {
   a = abs(floor(a + 0.5)); b = abs(floor(b + 0.5));
@@ -643,8 +694,7 @@ export function toGLSL(e: Expr): string {
       if (e.name === 'sum' || e.name === 'prod') {
         throw new Error(`${e.name === 'sum' ? 'Σ' : 'Π'} must be expanded before it can be drawn as a curve.`);
       }
-      const name = FN_GLSL[e.name] ?? e.name;
-      return `${name}(${e.args.map(toGLSL).join(', ')})`;
+      return callGLSL(e.name, e.args.map(toGLSL));
     }
     case 'eq':
       return `(${toGLSL(e.l)} - (${toGLSL(e.r)}))`;

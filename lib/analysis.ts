@@ -363,6 +363,7 @@ export function prepareDocument(
     interval: (n: string) => defs.intervals.get(n),
     multivector: (n: string) => defs.multivectors.get(n),
     complex: (n: string) => defs.complexes.get(n),
+    convex: (e: Expr) => lowerObjects(e, defs, ropts, true),
     documentNames: new Set([
       ...raw.map(d => d.name),
       ...[...rvScan.base.values()].map(s => s.name),

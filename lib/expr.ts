@@ -19,6 +19,7 @@ import {
   studentTPdf,
   weibullPdf,
 } from './specfn.ts';
+import { MEAN_WIDTH_FN, meanWidthFn } from './mean-width.ts';
 
 export type IneqOp = '<' | '<=' | '>' | '>=';
 
@@ -222,6 +223,10 @@ export function legacyCallArgs(name: string, args: readonly Expr[]): readonly Ex
     'outer',
     'wedge',
     'contract',
+    // Convex measures take points and a direction whole: support(P, (1, 0)).
+    'support',
+    'width',
+    'meanwidth',
     // Multivectors take vectors whole: gp((1, 0), (0, 1)) is e_xy.
     'gp',
     'rev',
@@ -342,6 +347,11 @@ export const FUNCTIONS = new Set([
   'square',
   'circle',
   'hull',
+  // Convex geometry of a point list (lib/mean-width.ts): the support
+  // function, the width in a direction, and their mean over directions.
+  'support',
+  'width',
+  'meanwidth',
   // Small-matrix helpers (det, trace, matvec, linear solve, transpose), also
   // lowered symbolically — Cramer's rule for 2×2 and 3×3 (see mat.ts).
   'det',
@@ -437,6 +447,9 @@ export const SHADOWABLE_FNS: ReadonlySet<string> = new Set([
   'vector',
   'distance',
   'angle',
+  'support',
+  'width',
+  'meanwidth',
   'revolve',
   'label',
   'rgb',
@@ -1903,6 +1916,7 @@ export const EVAL_FNS: Record<string, (...xs: number[]) => number> = {
   sinc: sincFn,
   [ANGLE_FN]: angleFn,
   [ANGLE_RATE_FN]: angleRateFn,
+  [MEAN_WIDTH_FN]: meanWidthFn,
   coth: cothFn,
   [GAMMA_PDF_FN]: gammaPdf,
   [BETA_PDF_FN]: betaPdf,
