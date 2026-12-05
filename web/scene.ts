@@ -261,6 +261,10 @@ function markScene(scene: Scene3D) {
   };
 }
 
+/** Dot radius, in CSS px, of a point that cannot be dragged: a plain dot,
+ *  where one that can keeps the full-size handle. */
+const PINNED_DOT_R = 3;
+
 /** Steps a straight run in x and y is cut into on the surface, which bends it. */
 const SURFACE_PIECES = 24;
 
@@ -2116,8 +2120,14 @@ export function render() {
             const p = samplePoint(eq);
             if (!p) break;
             const key = `eq${eq.id}`;
-            extras.points.push({ x: p[0], y: p[1], color: css, hot: app.hotPoint === key });
             const set = pointWriter(eq);
+            extras.points.push({
+              x: p[0],
+              y: p[1],
+              color: css,
+              hot: app.hotPoint === key,
+              r: set ? undefined : PINNED_DOT_R,
+            });
             if (set) grabs.push({ key, x: p[0], y: p[1], edits: true, set });
             break;
           }
@@ -2388,6 +2398,7 @@ export function render() {
                   color: css,
                   hot: app.hotPoint === key,
                   label: complexRootLabel(plot.complexEquation, p, env),
+                  r: set ? undefined : PINNED_DOT_R,
                 });
                 if (set) grabs.push({ key, x: p[0], y: p[1], edits: true, set });
               });
@@ -2408,14 +2419,15 @@ export function render() {
         if (!isFinite(px) || !isFinite(py)) continue;
         const key = `def${eq.id}`;
         const mark = maps ? { overlay: markOverlay(extras), grabs: grabs.length } : null;
+        const set = defPointWriter(eq);
         extras.points.push({
           x: px,
           y: py,
           color: cssColor(baseColor(eq)),
           hot: app.hotPoint === key,
           label: writtenName(eq.def.name),
+          r: set ? undefined : PINNED_DOT_R,
         });
-        const set = defPointWriter(eq);
         if (set) grabs.push({ key, x: px, y: py, edits: true, set });
         carry(mark);
       }
