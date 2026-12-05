@@ -76,7 +76,7 @@ import { dragAxes, coordinateDragWriter } from '../lib/drag.ts';
 import { type SliderForm, sliderForm, sliderValue, sliderBounds, writeSlider, withBounds } from '../lib/slider.ts';
 import { type Expr, freeVars, parseExpr, substVars, evaluate, canonicalName } from '../lib/expr.ts';
 import { typedEscape } from '../lib/escapes.ts';
-import { encodePayload, decodePayload } from '../lib/link.ts';
+import { encodePayload, decodePayload, urlPayload } from '../lib/link.ts';
 import { type Classified, valueReadout } from '../lib/plot.ts';
 import {
   type SpecialPoint,
@@ -3035,7 +3035,7 @@ if (mcpApp) {
   document.getElementById('panel-chip')!.hidden = true;
   document.getElementById('panel-chip')!.classList.remove('shown');
 }
-initPanelSwipe(
+const panelSwipe = initPanelSwipe(
   document.getElementById('panel')!,
   document.getElementById('panel-chip')!,
   document.getElementById('panel-grip')!,
@@ -3048,17 +3048,7 @@ initPanelResize(document.getElementById('panel')!, document.getElementById('pane
 
 // --- boot ---
 
-/** The graph payload the current URL names: the /g/ path, or a legacy
- *  #fragment (which wins, so an appended #… can steer a /g/ page). */
-function urlPayload(): string {
-  const hash = location.hash.slice(1);
-  if (hash) return hash;
-  const path = location.pathname;
-  if (path.startsWith('/g/')) return path.slice('/g/'.length);
-  return '';
-}
-
-const initialPayload = urlPayload();
+const initialPayload = urlPayload(location.pathname, location.hash);
 // decodePayload splits bracket-aware and decodes each row exactly once, so it
 // reads both the /g/ form and legacy /#… links.
 const initialRows = decodePayload(initialPayload);
@@ -3091,7 +3081,7 @@ else if (!embedded && location.pathname !== '/') history.replaceState(null, '', 
  * cannot loop against its own writes; the equality check covers the rest.
  */
 function loadFromUrl() {
-  const rows = decodePayload(urlPayload());
+  const rows = decodePayload(urlPayload(location.pathname, location.hash));
   const wanted = rows.length ? rows : emptyDefault;
   const current = equations.map(e => e.text);
   if (wanted.length === current.length && wanted.every((t, i) => t === current[i])) return;
@@ -3167,6 +3157,8 @@ if (mcpApp) {
           renderAll();
           requestRender();
         },
+        // Opening a link mid-session is a navigation: undo brings the old graph back.
+        openRows: rows => replaceDocument(rows, false),
         onChange: cb => {
           app.graphChanged = cb;
         },
@@ -3174,6 +3166,7 @@ if (mcpApp) {
           app.graphEdited = cb;
         },
         setVisible: setGraphVisible,
+        showPanel: panelSwipe.present,
         flush: flushViewportWriteback,
         dispose: () => {
           if (app.rendererDisposed) return;

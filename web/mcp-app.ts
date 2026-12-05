@@ -4,15 +4,19 @@ import {
   applyHostStyleVariables,
   type McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps';
-import { encodePayload } from '../lib/link.ts';
+import { encodePayload, linkRows } from '../lib/link.ts';
 import { setHostTheme } from './theme.ts';
 
 interface GraphEditor {
   getRows(): string[];
   setRows(rows: string[]): void;
+  /** Replace the graph as one undoable step. */
+  openRows(rows: string[]): void;
   onChange(callback: (rows: string[]) => void): void;
   onEdit(callback: () => void): void;
   setVisible(visible: boolean): void;
+  /** Bring the equation editor out from its chip. */
+  showPanel(): void;
   flush(): void;
   dispose(): void;
 }
@@ -29,6 +33,14 @@ const COLLAPSE_ICON = icon('M13 6.5H9.5V3M3 9.5h3.5V13');
 
 const strings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every(row => typeof row === 'string');
+
+/** The app-relative URL a ChatGPT deep link opened the app at, if any. */
+const deepLinkUrl = (context: McpUiHostContext): string | undefined => {
+  const link = (context as Record<string, unknown>)['openai/deepLink'];
+  return link && typeof link === 'object' && typeof (link as { url?: unknown }).url === 'string'
+    ? (link as { url: string }).url
+    : undefined;
+};
 
 // SDK validation can materialize omitted optional keys as undefined. They
 // are not resets: host-context notifications contain only changed fields.
@@ -80,6 +92,10 @@ export async function connectGraphApp(editor: GraphEditor) {
   let pendingPreview: string[] | undefined;
   let context: McpUiHostContext = {};
   let closing = false;
+  // Opened from ChatGPT's sidebar or a conversation panel (an empty tool
+  // result), rather than to show a graph the model made.
+  let launched = false;
+  let appliedDeepLink: string | undefined;
   let changingMode = false;
   let teardown: Promise<{}> | undefined;
   const events = new AbortController();
@@ -97,7 +113,8 @@ export async function connectGraphApp(editor: GraphEditor) {
   document.head.append(fonts);
 
   function link(rows: string[]) {
-    open.href = `${origin}/g/${encodePayload(rows)}`;
+    const payload = encodePayload(rows);
+    open.href = payload ? `${origin}/g/${payload}` : `${origin}/`;
   }
 
   function originalRows(): string[] | undefined {
@@ -112,7 +129,8 @@ export async function connectGraphApp(editor: GraphEditor) {
 
   function syncReset() {
     const original = originalRows();
-    reset.hidden = !original || JSON.stringify(editor.getRows()) === source;
+    // A blank calculator has nothing to go back to.
+    reset.hidden = !original?.length || JSON.stringify(editor.getRows()) === source;
   }
 
   function resetGraph() {
@@ -134,11 +152,17 @@ export async function connectGraphApp(editor: GraphEditor) {
     } catch {
       /* Persistence may be unavailable; the live graph still works. */
     }
+    // A message shown while this was in flight, such as a bad deep link, is
+    // newer than this update and stays.
+    const shown = status.textContent;
+    const reports = () => !closing && hasResult && source === publishedSource && status.textContent === shown;
     try {
-      await app.updateModelContext({ structuredContent: { equations: rows, share_url: open.href } });
-      if (!closing && hasResult && source === publishedSource) status.textContent = '';
+      await app.updateModelContext({
+        structuredContent: { equations: rows, share_url: open.href },
+      });
+      if (reports()) status.textContent = '';
     } catch {
-      if (!closing && hasResult && source === publishedSource) status.textContent = 'Edits could not sync';
+      if (reports()) status.textContent = 'Edits could not sync';
     }
   }
 
@@ -180,6 +204,7 @@ export async function connectGraphApp(editor: GraphEditor) {
       }
     }
     if (styles?.css?.fonts !== undefined) fonts.textContent = styles.css.fonts;
+    if (launched) openDeepLink(false);
     for (const edge of ['top', 'right', 'bottom', 'left'] as const) {
       const inset = context.safeAreaInsets?.[edge];
       root.style.setProperty(`--host-safe-${edge}`, `${Number.isFinite(inset) ? Math.max(0, inset!) : 0}px`);
@@ -195,6 +220,47 @@ export async function connectGraphApp(editor: GraphEditor) {
   }
 
   app.onhostcontextchanged = hostContext;
+  // A deep link names the graph to open, and becomes the original that Reset
+  // returns to. The model has not seen it, so it is published right away.
+  // At launch it replaces the empty page, and edits saved in widget state for
+  // it come back; once open it replaces the user's graph, which undo restores.
+  // A link to a page with no graph opens a blank calculator.
+  function openDeepLink(atLaunch: boolean): boolean {
+    const url = deepLinkUrl(context);
+    if (url === undefined || url === appliedDeepLink) return false;
+    appliedDeepLink = url;
+    const rows = linkRows(url);
+    if (!rows) {
+      status.textContent = 'Could not open that graph link.';
+      return false;
+    }
+    status.textContent = '';
+    if (!rows.length) {
+      openBlank(atLaunch);
+      return true;
+    }
+    source = JSON.stringify(rows);
+    const wanted = atLaunch && restored?.source === source && strings(restored.equations) ? restored.equations : rows;
+    if (atLaunch) showRows(wanted);
+    else editor.openRows(wanted);
+    link(wanted);
+    syncReset();
+    void publish(wanted);
+    return true;
+  }
+
+  /** An empty calculator with a line to type on, or the edits widget state
+   *  kept for it. */
+  function openBlank(atLaunch: boolean) {
+    source = '[]';
+    const saved = atLaunch && restored?.source === source && strings(restored.equations) ? restored.equations : [];
+    if (atLaunch) showRows(saved.length ? saved : ['']); // The line shows its hint.
+    else editor.openRows([]);
+    link(saved);
+    syncReset();
+    // A blank graph tells the model nothing new, unless it replaced one.
+    if (saved.length || !atLaunch) void publish(saved);
+  }
   function cancelPreview() {
     clearTimeout(previewTimer);
     previewTimer = undefined;
@@ -271,6 +337,17 @@ export async function connectGraphApp(editor: GraphEditor) {
       status.textContent = 'No graph equations received.';
       return;
     }
+    if (!rows.length) {
+      // An entrypoint launch: an empty calculator, ready to type in.
+      launched = true;
+      inputSource = undefined;
+      hasResult = true;
+      status.textContent = '';
+      editor.showPanel();
+      if (!openDeepLink(true)) openBlank(true);
+      return;
+    }
+    launched = false;
     source = JSON.stringify(rows);
     // Matching results confirm the already-rendered graph without resetting
     // animation, undo history, or slider edits made while validation ran.

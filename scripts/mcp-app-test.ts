@@ -107,7 +107,7 @@ try {
           response = {
             protocolVersion: message.params.protocolVersion,
             hostInfo: { name: 'test-host', version: '1' },
-            hostCapabilities: { openLinks: {}, updateModelContext: { structuredContent: {} } },
+            hostCapabilities: { openLinks: {}, updateModelContext: { structuredContent: {}, image: {} } },
             hostContext: {
               theme: 'dark',
               displayMode: 'inline',
@@ -397,6 +397,12 @@ try {
         .structuredContent.equations,
   );
   assert.equal(publishedRows[2], viewportRows[2], 'Teardown preserves an unapplied viewport in model context');
+  assert.ok(
+    await page.evaluate(() =>
+      (window as any).messages.every((m: any) => m.method !== 'ui/update-model-context' || !m.params.content),
+    ),
+    'Model context carries the equations only, never a picture, even to hosts that take images',
+  );
   assert.ok(await frame.evaluate(() => (window as any).workersTerminated >= 1), 'Teardown terminates the curve worker');
   const disposedFrames = await frame.evaluate(() => (window as any).renderFrames);
   await page.evaluate(value => (window as any).sendResult(value), sphere);
