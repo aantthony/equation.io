@@ -410,7 +410,11 @@ or link-only requests. Clients without MCP Apps support can open share_url.
   `total(f(M))` their total), a number reduces as its one member (`mean(5)`
   is 5), so a wrapper `avg(s) = mean(s)` gives `avg(L)` = L back: reduce
   a list in the row, `mean(L)`. Over a list of points the body reads `p.x`,
-  `p.y`. Over a column, a missing cell is
+  `p.y`. Arithmetic on a list of points reduces once it is numbers:
+  `total(|P|)`, `mean(|P - B|^2)`, and with a tuple of points `X` and a list
+  of pairs `J = [(1, 2), (2, 3)]` naming edges between them,
+  `mean(|X[J.x] - X[J.y]|^2)` is the mean squared length of an edge
+  (`segment(X[J.x], X[J.y])` draws them). Over a column, a missing cell is
   left out of every reduction (as it is of `hist`) except `count(L)`, which
   answers how many rows there are.
 - `hist(L)` bins a list into a bar chart — `hist(L, 40)` sets the bin count
@@ -440,7 +444,10 @@ or link-only requests. Clients without MCP Apps support can open share_url.
   with `A.y`, and `Q[4]` is the 4th entry of every 4-tuple in Q. `.x`,
   `.y`, `.z` name the coordinates of a point (2 or 3 of them), on one named
   point too (`P.x`); a longer tuple is read by position only. A function's
-  parameters index (`c(p) = p[4]`), and tuple arguments arrive whole when
+  parameters index (`c(p) = p[4]`), and an index written against an index
+  reads deeper: with a matrix `G`, `G[2]` is its second row and `G[2][3]`
+  the entry in row 2, column 3, so `sum[a=1..n] sum[b=1..n] G[a][b] |X[a] - X[b]|^2`
+  weights the pairs of a tuple of points X by a matrix. Tuple arguments arrive whole when
   they fill the parameters: `c((3, 12, 6, 2))`, `c((1, 2), (3, 4))`. A
   recursive function's parameters are numbers: pass a point's coordinates.
 - Data columns: with `person = open("people.csv", 3a7f9c1d2e4b)` in a row
@@ -542,7 +549,13 @@ or link-only requests. Clients without MCP Apps support can open share_url.
   spelling (`2y = 2x^2` agrees with `y = x^2`), and never on the view: an
   unbounded region counts ∞, and a count of roots that cannot all be found
   (`sin(x) = 0`) is an error — restrict it, `count({-10 < x < 10, sin(x) = 0})`.
-  `min`/`max` work over u, v and intervals and over points; `stdev`,
+  `min`/`max` work over u, v and intervals and over points. A reduction is
+  measured once, where it is written, so it cannot follow a function's
+  parameter or t — except `min` and `max` over one interval, which then are
+  taken over 97 equally spaced samples of it and stay an expression: with
+  `q = interval(0, 2)`, `F(z) = max(z q - f(q))` is the Legendre transform
+  of f on [0, 2], `y = F(x)` (or `y = max(x q - f(q))`) its graph, and
+  `(F(x + 0.1) - F(x - 0.1))/0.2` its slope, the q that attains it. `stdev`,
   `median` and `hist` of a continuous set, sets in space (x, y, z) and totals
   over unbounded plane regions are errors. A list in the argument keeps the
   list reduction: with `L = [1, 2, 3]`, `y = total(L x)` is the line y = 6x.
@@ -852,7 +865,13 @@ or link-only requests. Clients without MCP Apps support can open share_url.
   stays one draws its orbit as points. Other rows read its terms at a number
   or a slider (`s_3`, `top(s_k)`); an explicit sequence `d_n = count(s_n)`
   cannot (read it in a recurrence's step instead). Its terms are computed
-  once, so its step cannot read t.
+  once, so its step cannot read t. A term may be a tuple of points, a whole
+  configuration: with `X = ((0, 0), (2, 0), (3, 2))` and a 3×3 matrix `G`,
+  `p_0 = X; p_{n+1} = (p_n + G p_n)/2` steps every point at once (a matrix
+  on the left combines the points, a number scales them, a point added
+  moves each one), and `p_{n+1} = ((p_n[1] + p_n[2])/2, …)` writes the step
+  out. The row draws every point of every term; `polygon(p_k)` draws term k
+  from a slider, `p_k[2]` is its second point and `count(p_k)` how many.
 - Cellular automaton (1D): `c_{n+1}[i] = …` is a rule for a row of cells,
   reading the previous row at fixed offsets — `c_n[i-1]`, `c_n[i]`,
   `c_n[i+2]` — plus n, t and constants (not i itself). `c_0[i] = …` is the
@@ -1301,7 +1320,10 @@ or link-only requests. Clients without MCP Apps support can open share_url.
   `th' = om; om' = solve(M, f)` integrates a system written in the
   Lagrangian form M(θ)ω′ = f — the natural shape for a double pendulum.
   Matrices combine — `2 M`, `M / 2`, `M + N`, `M N`, `M^2` (whole powers 0–8),
-  `M^-1`, `transpose(M)` — and a row may name the result (`R = M N`). A matrix has no
+  `M^-1`, `transpose(M)` — and a row may name the result (`R = M N`). A
+  larger square matrix (a walk on a graph of five vertices) takes whole
+  powers 1–8, `G^3`, and applies to a tuple of as many points, `G X`: each
+  row's combination of them. A matrix has no
   position, so on a row of its own it draws nothing and reads out its value,
   `= ((1, 2), (3, 4))`: apply it to a vector to draw, or write `action(M)`
   to draw what it does — the image of the unit square (filled; its signed

@@ -1308,7 +1308,10 @@ function* addImplicitTokens(bare: Iterable<Token>): Iterable<Token> {
           ? token.str === '['
             ? touching && indexes(path ?? last!.str)
             : last!.str.endsWith('_') && activeListNames.has(last!.str)
-          : token.str === '[' && touching && last!.type === 'parenclose' && (closed === 'sort' || closed === '[list]'));
+          : token.str === '[' &&
+            touching &&
+            last!.type === 'parenclose' &&
+            (closed === 'sort' || closed === '[list]' || closed === '[at]'));
       const isFnCall =
         !isIndex &&
         !path?.includes('.') &&

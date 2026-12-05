@@ -745,8 +745,21 @@ export function lowerObjects(e: Expr, defs: ValueDefinitions, opts: ResolveOpts 
           if (
             SCALAR_REDUCTIONS.has(node.name) ||
             ((node.name === 'min' || node.name === 'max') && node.args.length === 1)
-          )
-            return node;
+          ) {
+            // Its argument may still be point-list arithmetic that only this
+            // expansion reads, the lengths of a graph's edges
+            // |X[A.x] - X[A.y]|: lowered here, on its own, to the list of
+            // numbers the reduction takes.
+            if (node.args.length !== 1) return node;
+            try {
+              const low = lowerObjects(node.args[0], defs, opts);
+              if (low.kind !== 'list' || low.items.some(it => it.kind === 'vec')) return node;
+              mapArgs = true;
+              return { ...node, args: [low] };
+            } catch {
+              return node;
+            }
+          }
           // A function applied per member ([map]) is list lowering's to run:
           // its body's lists are its own, and a member that is a list or tuple
           // collects there (lowerMap). An argument that is point-list

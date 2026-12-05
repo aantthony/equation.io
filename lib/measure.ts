@@ -756,9 +756,39 @@ function shellsAt(
 
 /** min or max over a bounded product of ranges: a dense grid, then a local
  *  refinement around the best point. */
+/** Samples of a range an extremum that follows something is taken over. */
+export const EXTREMUM_SAMPLES = 96;
+
 function extremum(name: 'min' | 'max', value: Expr, coords: Coord[], host: MeasureHost): Expr {
   const what = `${name} over a continuous set`;
   if (value.kind === 'vec') throw new Error(`${name} compares numbers; that set holds points.`);
+  // What the value follows rather than ranges over: a function's parameter,
+  // t, or a plane variable left unbounded. Then there is no one number to
+  // measure, and the extremum is taken over samples of the one range left,
+  // written out — an expression in what it follows, as a list's max is. So
+  // F(z) = max(z q - f(q)) over q = interval(0, 2) is the Legendre transform
+  // of f, a function of z, and y = F(x) its graph.
+  const open = coords.filter(c => isInf(c.lo, -1) || isInf(c.hi, 1));
+  const ranged = coords.filter(c => !open.includes(c));
+  const read = [value, ...ranged.flatMap(c => [c.lo, c.hi])].flatMap(e => [...freeVars(e)]);
+  const followed = read.some(n => !ranged.some(c => c.name === n) && (n === 't' || host.bound(n)));
+  if ((followed || open.some(c => read.includes(c.name))) && ranged.length === 1) {
+    const [c] = ranged;
+    const width: Expr = { kind: 'bin', op: '-', a: c.hi, b: c.lo };
+    const samples = Array.from({ length: EXTREMUM_SAMPLES + 1 }, (_, k) =>
+      substVars(value, { [c.name]: add(c.lo, mul(num(k / EXTREMUM_SAMPLES), width)) }),
+    );
+    // Paired off as a balanced tree, not a chain: a derivative of it then
+    // repeats each sample a few times over, not once per sample after it.
+    let level = samples;
+    while (level.length > 1) {
+      const next: Expr[] = [];
+      for (let k = 0; k < level.length; k += 2)
+        next.push(k + 1 < level.length ? { kind: 'call', name, args: [level[k], level[k + 1]] } : level[k]);
+      level = next;
+    }
+    return level[0];
+  }
   if (coords.length > 2) throw new Error(`${what} takes at most two continuous variables.`);
   if (coords.some(c => isInf(c.lo, -1) || isInf(c.hi, 1))) {
     throw new Error(`${what} needs a bounded set: restrict it, like ${name}({0 < x < 1: …}).`);
