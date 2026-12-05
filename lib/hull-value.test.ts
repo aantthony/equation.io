@@ -97,6 +97,8 @@ describe('hull(…) as a value', () => {
     expect(error('count(hull(V))', ['V = ([0, 2], [0, 2], [0, 2])'])).toMatch(/in the plane/);
     expect(error('count(hull(L))', ['L = ([1..6], [1..6])'])).toMatch(/at most 32 points \(got 36\)/);
     expect(error('count(hull(3, 4))')).toMatch(/hull takes points of the plane/);
+    // A name nothing defines is said to be that.
+    expect(error('W(hull(R))')).toBe('Unknown variable: R. Define "R = 1" to make a slider.');
   });
 });
 

@@ -11,7 +11,7 @@ import { hasInterval } from './interval.ts';
  * data/reduction paths get first refusal so large CSVs remain typed arrays. */
 import { type ResolveOpts, compsOf, listGetter, tensorGetter } from './defs.ts';
 import { WHOLE_EXPR_NAMES } from './complex.ts';
-import { MAP, type Expr, type FigureForm, childrenOf, compFits, freeVars, sameList } from './expr.ts';
+import { MAP, type Expr, type FigureForm, childrenOf, compFits, freeVars, sameList, unknownVariable } from './expr.ts';
 import { GEOM_STATEMENTS, lowerGeom } from './geom.ts';
 import { type Axis, axesOf, isDataScatter, lowerLists, SCALAR_REDUCTIONS, unionAxes, withAxes } from './list.ts';
 
@@ -302,7 +302,15 @@ export function lowerObjects(e: Expr, defs: ValueDefinitions, opts: ResolveOpts 
       const points: Expr[][] = [];
       for (const arg of args) {
         const found = pointsOf(arg);
-        if (!found) throw new Error(usage);
+        if (!found) {
+          // A name nothing defines is the likelier slip than a wrong shape.
+          const unknown =
+            arg.kind === 'var' &&
+            opts.documentNames &&
+            !opts.documentNames.has(arg.name) &&
+            !['x', 'y', 'z', 't', 'u', 'v', 'w', 'i', 'e', 'pi'].includes(arg.name);
+          throw new Error(unknown ? unknownVariable(arg.name) : usage);
+        }
         points.push(...found);
       }
       if (!points.length) throw new Error(usage);
