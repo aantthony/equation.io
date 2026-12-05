@@ -765,38 +765,34 @@ or link-only requests. Clients without MCP Apps support can open share_url.
   `hull(([0,1],[0,1],[0,1]))` is a solid cube, `hull(([-1,1],[-2,2]))` a
   rectangle, and `phi = (1+sqrt(5))/2; k = 2pi [0..2]/3;
   hull(rotate((0, [-1,1], [-phi,phi]), k, (1,1,1)))` a solid icosahedron.
-- Support, width and mean width: three measurements of a set of points —
-  a list `P`, points written out, or a figure (`hull(P)`, `segment(A, B)`) —
-  that read it whole, through its convex hull, in the plane or in space.
-  - `support(P, n)` is the support function: how far the points reach along
-    n, the largest `p · n` over them. It is a max of dot products written
-    out, so n may be a slider, t, a list of directions or the plane itself:
-    `support(P, (x, y)) = 1` draws the polar dual of the hull.
-  - `width(P, n)` is the length of the points' shadow on a line along n,
-    `(support(P, n) + support(P, -n))/|n|`. With `n = (cos(a), sin(a))` the
-    hull sits in the slab `-support(P, -n) < x cos(a) + y sin(a) < support(P, n)`.
-  - `meanwidth(P)` (or `meanwidth(A, B, C, …)`) is the width averaged over
-    every direction, scaled so that a segment has its own length: half the
-    perimeter of a hull in the plane (`meanwidth((0, 0), (4, 0), (0, 3))` is
-    6), and `(1/2π) Σ edge × angle between its faces' normals` for a solid —
-    a cube of side a has 3a. It is exact, rebuilt from the hull as the points
-    move (sliders, dragging, t); one point has 0. Points inside the hull
-    change nothing, and it adds over sums of sets: with independent lists
-    `P` and `Q`, `meanwidth(P + Q)` is `meanwidth(P) + meanwidth(Q)`.
-  - They are numbers: a bare row reads out, and they go in any expression.
-    An average over directions is an integral: with `g = interval(0, pi)`,
-    `pi/2 mean(width(P, (cos(g), sin(g))))` equals `meanwidth(P)` in the
-    plane (Cauchy's formula), and `(g, width(P, (cos(g), sin(g))))` plots
-    the width against the angle.
-  - A point of the set may be the plane's: `meanwidth([P, (x, y)]) -
-    meanwidth(P)` is a scalar field, what one more point at (x, y) adds
-    (nothing inside the hull), and `meanwidth([P, (x, y)]) = 9` its level
-    curve. Up to 16 plane points there; points in space must not depend on
-    x, y, z, u or v. `[P, Z]` is P with the point Z added. At most 2000
-    points.
-  - In "Euclidean geometry in the asymptotic spectrum of tensors" these are
-    prices: a wire between two sites costs their distance, and a q-valued
-    label shared by the sites S costs `meanwidth(S) log2(q)`.
+- A hull as a value: anywhere but a row of its own (or a transform of
+  one), `hull(P)` — a list, points written out, or both, `hull(P, Z)` — is
+  the tuple of the hull's corners in the plane, anticlockwise from the
+  lowest of the leftmost. Name it, `H = hull(P)`; index it, `H[2]`; count
+  it, `count(H)`; draw it, `polygon(H)`; hand it to a function. Which points
+  are corners changes as they move (sliders, dragging, t, even x and y), so
+  the tuple is as long as the points given, and past the last corner it
+  repeats that corner: walking it round, each position to the next and the
+  last to the first, walks the hull. So a function can measure one:
+  `W(Q) = sum[k=1..count(Q)] |Q[k] - Q[mod(k, count(Q)) + 1]|/2` is half the
+  way round, and `W(hull(P))` is the mean width of P — its width averaged
+  over every direction, scaled so a segment has its length (Cauchy). A tuple
+  argument arrives whole, a named one (`W(H)`, `W(T)`) or one written out
+  (`W(((0, 0), (4, 0), (0, 3)))` is 6), and `count` of one in a Σ bound is a
+  number. A point of the hull may be the plane's:
+  `W(hull(P, (x, y))) - W(hull(P))` is a scalar field, what one more point
+  at (x, y) adds (nothing inside the hull), and `W(hull(P, (x, y))) = 9` its
+  level curve. At most 32 points, 16 where they depend on x and y; plane
+  points only (in space `hull(P)` is the solid, a row of its own).
+- A list reduced inside an average over an interval is a number there: with
+  `h(q) = max(P.x cos(q) + P.y sin(q))`, how far the list of points P
+  reaches at the angle q (its support function), `s(q) = h(q) + h(q + pi)`
+  is the width of its shadow, the hull sits in the slab
+  `-h(a + pi) < x cos(a) + y sin(a) < h(a)`, and with `g = interval(0, pi)`,
+  `pi/2 mean(s(g))` is the mean width again and `(g, s(g))` plots the width
+  against the angle. In "Euclidean geometry in the asymptotic spectrum of
+  tensors" these are prices: a wire between two sites costs their distance,
+  and a q-valued label shared by the sites S costs `W(hull(S)) log2(q)`.
 - Object families: a list in a scalar position draws one object per element:
   `y = [1,2,3] x`, `circle((0,0), [1,2,3])`, `(cos(u),sin(u),[1,2,3])`.
   Uses of the same named list move together (`m = [1,2]`, `y = m x + m` is 2

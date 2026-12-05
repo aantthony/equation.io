@@ -5,7 +5,7 @@ import { mapChildren } from './expr.ts';
 import { tensorNode, tensorOfNode } from './tensor.ts';
 import { flatOfNode, isPoint, pointCoords } from './pga.ts';
 import { exceedsNodes } from './size.ts';
-import { lowerConvex, mentionsConvex } from './convex.ts';
+import { HULL_FN, HULL_TUPLE, HULL_VALUE_MAX } from './hull-value.ts';
 import { hasInterval } from './interval.ts';
 /** Lift lists in object positions before scalar geometry lowering. Existing
  * data/reduction paths get first refusal so large CSVs remain typed arrays. */
@@ -84,6 +84,19 @@ function pushTransforms(e: Expr, rowsOf: (arg: Expr) => readonly Expr[] | null):
       return e;
   }
 }
+
+/** Calls a row's figure stays a figure through (their first argument). */
+const FIGURE_PATH = new Set(['rotate', 'hull']);
+
+/** Whether `e` reads a hull as a value: `figure` is whether e itself sits
+ *  where a row's figure does (the row, or a transform of it). */
+const holdsHullValue = (e: Expr, figure: boolean): boolean => {
+  if (e.kind === 'call') {
+    if (e.name === HULL_TUPLE || (e.name === 'hull' && !figure)) return true;
+    return e.args.some((a, k) => holdsHullValue(a, figure && k === 0 && FIGURE_PATH.has(e.name)));
+  }
+  return childrenOf(e).some(c => holdsHullValue(c, figure && (e.kind === 'neg' || e.kind === 'bin')));
+};
 
 const holdsFigure = (e: Expr): boolean => {
   switch (e.kind) {
@@ -259,12 +272,12 @@ export function lowerObjects(e: Expr, defs: ValueDefinitions, opts: ResolveOpts 
     }
     return null;
   };
-  // support(P, n), width(P, n) and meanwidth(P) take their points whole — a
-  // list, computed or not, a figure, or points written out — and are written
-  // out here, before anything reads P as one member per point (lib/convex.ts).
-  if (!exceedsNodes(e, 32768) && mentionsConvex(e)) {
+  // hull(P) as a value — indexed, counted, handed to a function — is the
+  // tuple of its corners (lib/hull-value.ts); as a row, or a row's figure
+  // moved by a transform, it stays the figure. The points are taken whole: a
+  // list, computed or not, a figure, or points written out.
+  if (!exceedsNodes(e, 32768) && holdsHullValue(e, true)) {
     const pointsOf = (arg: Expr): Expr[][] | null => {
-      // meanwidth(hull(P)), width(segment(A, B), n): a figure is its points.
       if (arg.kind === 'call' && POINT_FIGURES.has(arg.name)) {
         const each = arg.args.map(pointsOf);
         return each.length && each.every(p => p) ? each.flatMap(p => p!) : null;
@@ -284,7 +297,41 @@ export function lowerObjects(e: Expr, defs: ValueDefinitions, opts: ResolveOpts 
         ? points.map(p => [...(p as Expr & { kind: 'vec' }).items])
         : null;
     };
-    e = lowerConvex(e, pointsOf);
+    const tuple = (args: readonly Expr[]): Expr => {
+      const usage = 'hull takes points of the plane: hull(A, B, C), or hull(P) for a list of points.';
+      const points: Expr[][] = [];
+      for (const arg of args) {
+        const found = pointsOf(arg);
+        if (!found) throw new Error(usage);
+        points.push(...found);
+      }
+      if (!points.length) throw new Error(usage);
+      if (points.some(p => p.length !== 2))
+        throw new Error('The corners of a hull are read in the plane; in space, hull(P) is a row of its own.');
+      if (points.length > HULL_VALUE_MAX)
+        throw new Error(`The corners of a hull are read from at most ${HULL_VALUE_MAX} points (got ${points.length}).`);
+      const flat = points.flat();
+      const num = (value: number): Expr => ({ kind: 'num', value });
+      return {
+        kind: 'vec',
+        items: points.map((_, k): Expr => ({
+          kind: 'vec',
+          items: [0, 1].map((c): Expr => ({ kind: 'call', name: HULL_FN, args: [num(k), num(c), ...flat] })),
+        })),
+      };
+    };
+    const write = (n: Expr, figure: boolean): Expr => {
+      if (!holdsHullValue(n, figure)) return n;
+      if (n.kind === 'call' && (n.name === HULL_TUPLE || (n.name === 'hull' && !figure)))
+        return tuple(n.args.map(a => write(a, false)));
+      if (n.kind === 'call')
+        return { ...n, args: n.args.map((a, k) => write(a, figure && k === 0 && FIGURE_PATH.has(n.name))) };
+      return mapChildren(n, c => write(c, figure && (n.kind === 'neg' || n.kind === 'bin')));
+    };
+    // Asked for by the resolver (lib/defs.ts): the tuple as written, for a
+    // function's parameter to index.
+    if (e.kind === 'call' && e.name === HULL_TUPLE) return tuple(e.args.map(a => write(a, false)));
+    e = write(e, true);
   }
   // A transformed figure. A list in the TRANSFORM is one figure per element —
   // e^(th J) hull(P) is a rosette of hulls, not the hull of every copy — so

@@ -62,6 +62,7 @@ import { HASH_TOKEN_LEN, shortHash } from './hash.ts';
 import { hasInterval, hiddenInterval } from './interval.ts';
 import { isReductionCall, reduceOverSet } from './measure.ts';
 import { expandInt, integral, stripDx, usesIntegral, type StripDx } from './integrate.ts';
+import { HULL_TUPLE } from './hull-value.ts';
 import { expandClosedSums, expandSum } from './sums.ts';
 import type { IntShade, ResolvedRow } from './intshade.ts';
 import {
@@ -1163,9 +1164,10 @@ export interface ResolveOpts {
   tupleRun?: (name: string) => import('./seq.ts').TupleRun | null;
   /** Definition values cannot contain row-only motion trails. */
   inDefinition?: boolean;
-  /** support(P, n), width(P, n) and meanwidth(P) written out as numbers, for
-   *  a reduction that measures a set through them (lib/measure.ts). */
-  convex?: (e: Expr) => Expr;
+  /** The lists and objects in a resolved expression written out
+   *  (lib/object-lists.ts): for a reduction that measures a set through a
+   *  list reduced inside it (lib/measure.ts), and for hull(P) as a tuple. */
+  written?: (e: Expr) => Expr;
   /** Numeric constant values, used to evaluate Σ/Π bounds at expansion time. */
   consts?: Record<string, number>;
   /** Out: constant names referenced by Σ/Π bounds (their sliders snap to integers). */
@@ -1636,8 +1638,27 @@ const mapName = (fn: string, k: number) => `@${fn}:${k}`;
 
 /** Whether a resolved argument may be a list: a literal, a column, or a
  *  name (or a dotted column of one) the document defines as a list. */
+/** The items of a named tuple — one value, in order (docs/multisets.md §3)
+ *  — or null for any other name. */
+function namedTuple(name: string, opts: ResolveOpts): readonly Expr[] | null {
+  if (!opts.isList?.(name)) return null;
+  let seq: Expr | null = null;
+  try {
+    seq = opts.getList?.(name) ?? null;
+  } catch {
+    return null;
+  }
+  if (!seq || seq.kind !== 'list') return null;
+  const axes = axesOf(seq);
+  return axes.length === 1 && axes[0].ordered ? seq.items : null;
+}
+
 function mayBeList(a: Expr, opts: ResolveOpts): boolean {
   if (a.kind === 'list' || a.kind === 'data') return true;
+  // A tuple arrives whole: it is one value, not a member at a time.
+  if (a.kind === 'var' && namedTuple(a.name, opts)) return false;
+  // A hull is its corners, one tuple, whatever list its points are.
+  if (a.kind === 'call' && a.name === 'hull') return false;
   if (a.kind === 'var') return !!opts.isList?.(a.name.split('.')[0]);
   return childrenOf(a).some(c => mayBeList(c, opts));
 }
@@ -1898,6 +1919,18 @@ function namedCondition(raw: Expr, resolved: Expr, ctx: Ctx): Expr {
   throw notACondition(raw);
 }
 
+/** Builtins that take a hull as the figure, not as its corners. */
+const HULL_FIGURE_FNS = new Set(['rotate', 'hull']);
+
+/** `hull(…)` in a value position, as the tuple of its corners
+ *  (lib/hull-value.ts) — once its points no longer wait on a parameter;
+ *  until then it stays the call, and object lowering writes it out. */
+function hullTuple(e: Expr, ctx: Ctx): Expr {
+  if (e.kind !== 'call' || e.name !== 'hull' || !ctx.opts.written) return e;
+  if ([...freeVars(e)].some(v => ctx.opts.params?.has(v) || ctx.opts.openVars?.has(v))) return e;
+  return ctx.opts.written({ kind: 'call', name: HULL_TUPLE, args: e.args });
+}
+
 function rx(e: Expr, ctx: Ctx): Expr {
   const { getFn } = ctx;
   switch (e.kind) {
@@ -1972,7 +2005,8 @@ function rx(e: Expr, ctx: Ctx): Expr {
           }
         }
       }
-      return mapChildren(e, x => rx(x, ctx));
+      const read = mapChildren(e, x => rx(x, ctx)) as Expr & { kind: 'index' };
+      return { ...read, args: [hullTuple(read.args[0], ctx), read.args[1]] };
     }
     case 'range':
       throw new Error(structuralDiagnostic(e));
@@ -2013,6 +2047,15 @@ function rx(e: Expr, ctx: Ctx): Expr {
               : null;
         const tuple = term && literalTuple(term);
         if (tuple) return { kind: 'num', value: tuple.length };
+        // A tuple of points written out, or a hull's corners, counts its
+        // points — so a function of one can walk it: sum[k=1..count(Q)].
+        const named = arg.kind === 'var' && !ctx.opts.params?.has(arg.name) ? namedTuple(arg.name, ctx.opts) : null;
+        if (named) return { kind: 'num', value: named.length };
+        if (arg.kind === 'vec' || (arg.kind === 'call' && arg.name === 'hull')) {
+          const points = hullTuple(rx(arg, ctx), ctx);
+          if (points.kind === 'vec' && points.items.length && points.items.every(p => p.kind === 'vec'))
+            return { kind: 'num', value: points.items.length };
+        }
       }
       if (isReductionCall(e)) {
         const over = reduceOverSet(e.name, e.args[0], {
@@ -2033,7 +2076,7 @@ function rx(e: Expr, ctx: Ctx): Expr {
           },
           integrate: (body, v, lo, hi) => integral(body, v, lo, hi, ctx, true),
           consts: ctx.opts.consts,
-          convex: ctx.opts.convex,
+          written: ctx.opts.written,
           isList: ctx.opts.isList,
           bound: n => !!ctx.opts.params?.has(n) || !!ctx.opts.openVars?.has(n),
         });
@@ -2050,7 +2093,11 @@ function rx(e: Expr, ctx: Ctx): Expr {
       // (frame((1, 2), 3)), but `frame(a, b, c) = a + b + c` spreads it.
       const args = (
         fn && !fn.recursive && e.args.length === fn.params.length ? e.args : legacyCallArgs(fn ? '' : e.name, e.args)
-      ).map(x => rx(x, ctx));
+      )
+        .map(x => rx(x, ctx))
+        // A hull handed to a function is its corners, a tuple (in a row, or
+        // turned by rotate, it is the figure).
+        .map(x => (fn || !HULL_FIGURE_FNS.has(e.name) ? hullTuple(x, ctx) : x));
       if (fn) {
         const n = fn.params.length;
         if (fn.recursive) {
@@ -2330,7 +2377,7 @@ export function buildDefs(raw: Definition[], tables?: TableSource, sequences: Se
     interval: n => defs.intervals.get(n),
     multivector: n => defs.multivectors.get(n),
     complex: n => defs.complexes.get(n),
-    convex: e => lowerObjects(e, defs, ropts, true),
+    written: e => lowerObjects(e, defs, ropts, true),
   };
 
   const parsed = new Map<string, Expr>();
@@ -2555,7 +2602,10 @@ export function buildDefs(raw: Definition[], tables?: TableSource, sequences: Se
         // Lowering expands point arithmetic; a pair result names a point.
         // Point-ness flows in definition order, so `C = B + D` needs B and D
         // defined above (a stray point name below is reported after the loop).
-        const resolved = resolveExpr(parse(d), getFn, ropts);
+        let resolved = resolveExpr(parse(d), getFn, ropts);
+        // `H = hull(P)` names the hull's corners, a tuple (lib/hull-value.ts).
+        if (resolved.kind === 'call' && resolved.name === 'hull')
+          resolved = ropts.written!({ kind: 'call', name: HULL_TUPLE, args: resolved.args });
         defs.conditions.delete(d.name);
         // `r = interval(1, 2)`, or anything built from one: not a number but a
         // hidden parameter, which every row using the name shares.

@@ -40,10 +40,6 @@ import { countNodes } from './size.ts';
 import { NonSmoothError, add, diff, mul, pow } from './diff.ts';
 import { type Expr, childrenOf, evaluate, exprKey, freeVars, substVars } from './expr.ts';
 import { intervalsIn, replaceIntervals } from './interval.ts';
-import { CONVEX_FNS } from './mean-width.ts';
-
-const mentionsConvex = (e: Expr): boolean =>
-  (e.kind === 'call' && CONVEX_FNS.has(e.name)) || childrenOf(e).some(mentionsConvex);
 import { polynomialRoots } from './poly.ts';
 import { solveSystem } from './solve.ts';
 import { compileProg, run } from './vm.ts';
@@ -78,9 +74,9 @@ export interface MeasureHost {
   isList?(name: string): boolean;
   /** Names bound here (a function's parameters), so not the multisets x, u, … */
   bound(name: string): boolean;
-  /** support, width and meanwidth calls written out as numbers (their points
-   *  read from the document), so a set can be measured through them. */
-  convex?(e: Expr): Expr;
+  /** The lists in `e` written out (lib/object-lists.ts): a list reduced
+   *  inside the argument — max(P.x cos(a) + P.y sin(a)) — is a number. */
+  written?(e: Expr): Expr;
 }
 
 /** A coordinate of the space a reduction runs over, with its natural range. */
@@ -110,12 +106,7 @@ const hasList = (e: Expr, host: MeasureHost): boolean =>
   e.kind === 'lazy' ||
   e.kind === 'text' ||
   (e.kind === 'var' && !!host.isList?.(e.name)) ||
-  // support(P, n), width(P, n) and meanwidth(P) take their points whole
-  // (lib/convex.ts): a number per direction n, so mean(width(P, (cos(a),
-  // sin(a)))) over an interval a is an integral, whatever list P is.
-  (e.kind === 'call' && CONVEX_FNS.has(e.name) && host.convex
-    ? e.name !== 'meanwidth' && e.args.slice(1).some(c => hasList(c, host))
-    : childrenOf(e).some(c => hasList(c, host)));
+  childrenOf(e).some(c => hasList(c, host));
 
 /**
  * `count`, `total`, `mean`, … of `raw` (the parsed argument) when it ranges
@@ -164,8 +155,24 @@ export function reduceOverSet(name: string, raw: Expr, host: MeasureHost): { exp
   const names = new Set<string>();
   for (const e of whole) for (const n of freeVars(e)) if (CONTINUOUS.includes(n) && !host.bound(n)) names.add(n);
   const hidden = whole.flatMap(e => intervalsIn(e)).filter((h, k, all) => all.findIndex(o => o.key === h.key) === k);
-  if ((!names.size && !hidden.length) || whole.some(e => hasList(e, host))) {
-    return { arg: filtered ? resolved() : conds.length ? conds[0] : value };
+  const asList = () => ({ arg: filtered ? resolved() : conds.length ? conds[0] : value });
+  if (!names.size && !hidden.length) return asList();
+  const byKey = new Map(hidden.map((h, k) => [h.key, vr(`@iv${k}`)]));
+  const plain = (e: Expr) => (hidden.length ? replaceIntervals(e, h => byKey.get(h.key)!) : e);
+  if (whole.some(e => hasList(e, host))) {
+    // A list reduced inside the argument is a number, and the set is measured
+    // through it: mean(max(P.x cos(a) + P.y sin(a))) over an interval a is
+    // an integral, whatever list P is. A list left standing is a multiset.
+    if (!host.written) return asList();
+    let written: Expr[];
+    try {
+      written = whole.map(e => (hasList(e, host) ? host.written!(plain(e)) : e));
+    } catch {
+      return asList();
+    }
+    if (written.some(e => hasList(e, host))) return asList();
+    value = written.pop()!;
+    conds = written;
   }
   if (lone) {
     // One coordinate, x or an interval: its kept members are numbers.
@@ -188,17 +195,8 @@ export function reduceOverSet(name: string, raw: Expr, host: MeasureHost): { exp
     coords.push({ name: n, lo: geometric ? NEG_INF : num(0), hi: geometric ? INF : num(1), geometric });
   }
   hidden.forEach((h, k) => coords.push({ name: `@iv${k}`, lo: h.lo, hi: h.hi, geometric: false }));
-  if (hidden.length) {
-    const byKey = new Map(hidden.map((h, k) => [h.key, vr(`@iv${k}`)]));
-    const plain = (e: Expr) => replaceIntervals(e, h => byKey.get(h.key)!);
-    conds = conds.map(plain);
-    value = plain(value);
-  }
-  if (host.convex) {
-    const written = (e: Expr): Expr => (mentionsConvex(e) ? host.convex!(e) : e);
-    conds = conds.map(written);
-    value = written(value);
-  }
+  conds = conds.map(plain);
+  value = plain(value);
   const cs = conds.flatMap(c => comparisons(c));
   return { expr: reduceMeasure(name, cs, value, coords, host) };
 }

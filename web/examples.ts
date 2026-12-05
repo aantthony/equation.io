@@ -589,14 +589,17 @@ export const EXAMPLES: Array<[string, Array<[string, string, string]>]> = [
   // The geometry of "Euclidean geometry in the asymptotic spectrum of
   // tensors": a wire between two sites costs their distance, and a bit shared
   // by a set of sites costs the mean width of their convex hull.
+  // Nothing here is built in: the mean width is a function the rows define,
+  // half the way round hull(P) read as a tuple of corners.
   [
     'mean width + tensor prices',
     [
       [
         'one shared bit vs three wires',
         'A = (-3, -1); B = (3, -1); C = (0, 3); q = 2; ' +
-          '# a label shared by all three sites costs the mean width: half the perimeter; hull(A, B, C); ' +
-          'meanwidth(A, B, C) log2(q); --- right; ' +
+          '# the mean width of a hull: half the way round its corners; W(Q) = sum[k=1..count(Q)] |Q[k] - Q[mod(k, count(Q)) + 1]|/2; ' +
+          '# a label shared by all three sites costs the mean width; hull(A, B, C); ' +
+          'W(hull(A, B, C)) log2(q); --- right; ' +
           '# three independent wires cost the whole perimeter; segment(A, B); segment(B, C); segment(C, A); ' +
           '(|A - B| + |B - C| + |C - A|) log2(q)',
         'geometry draggable measure tensor split-view',
@@ -604,26 +607,31 @@ export const EXAMPLES: Array<[string, Array<[string, string, string]>]> = [
       [
         'mean width: the average shadow',
         'P = [(-2, -1), (2.5, -1.5), (3, 1), (0.5, 2.5), (-1.5, 1.5)]; hull(P); a = 0.6; n = (cos(a), sin(a)); ' +
+          '# how far P reaches at the angle q, and the width of its shadow there; ' +
+          'h(q) = max(P.x cos(q) + P.y sin(q)); s(q) = h(q) + h(q + pi); ' +
           '# the slab that holds the hull, and its shadow on a line along n; ' +
-          '-support(P, -n) < x cos(a) + y sin(a) < support(P, n); segment(-support(P, -n) n, support(P, n) n); ' +
-          'width(P, n); # averaged over every direction, times pi/2: the mean width; g = interval(0, pi); ' +
-          'pi/2 mean(width(P, (cos(g), sin(g)))); meanwidth(P); --- below 35%; view(x = -0.3..3.45, y = 3..7.5); ' +
-          '(g, width(P, (cos(g), sin(g)))); (a, width(P, n))',
+          '-h(a + pi) < x cos(a) + y sin(a) < h(a); segment(-h(a + pi) n, h(a) n); s(a); ' +
+          '# averaged over every direction, times pi/2: half the way round the hull; g = interval(0, pi); ' +
+          'pi/2 mean(s(g)); W(Q) = sum[k=1..count(Q)] |Q[k] - Q[mod(k, count(Q)) + 1]|/2; W(hull(P)); ' +
+          '--- below 35%; view(x = -0.3..3.45, y = 3..7.5); (g, s(g)); (a, s(a))',
         'geometry slider measure split-view',
       ],
       [
         'copying a shared bit: free inside the hull',
         'P = [(-3, -1), (3, -1), (0, 3)]; hull(P); ' +
-          '# what one more copy at (x, y) adds to the price; meanwidth([P, (x, y)]) - meanwidth(P); ' +
-          'meanwidth([P, (x, y)]) = meanwidth(P) + [1, 2, 3]; # drag Z out of the triangle; Z = (1, 0.5); ' +
-          'meanwidth([P, Z]) - meanwidth(P)',
+          '# the mean width of a hull: half the way round its corners; W(Q) = sum[k=1..count(Q)] |Q[k] - Q[mod(k, count(Q)) + 1]|/2; ' +
+          '# what one more copy at (x, y) adds to the price; W(hull(P, (x, y))) - W(hull(P)); ' +
+          'W(hull(P, (x, y))) = W(hull(P)) + [1, 2, 3]; # drag Z out of the triangle; Z = (1, 0.5); ' +
+          'W(hull(P, Z)) - W(hull(P))',
         'geometry draggable scalar-field implicit tensor',
       ],
       [
         'widths add over Minkowski sums',
         'P = [(0, 0), (2, 0), (1, 1.6)]; a = 0.5; Q = [(0, 0), 2(cos(a), sin(a)), (-1, 1)]; hull(P + (5.5, 2)); ' +
           'hull(Q + (6.5, -2)); # every point of P plus every point of Q; hull(P + Q); P + Q; ' +
-          'meanwidth(P) + meanwidth(Q); meanwidth(P + Q)',
+          '# the mean width of a hull: half the way round its corners; ' +
+          'W(H) = sum[k=1..count(H)] |H[k] - H[mod(k, count(H)) + 1]|/2; ' +
+          'W(hull(P)) + W(hull(Q)); W(hull(P + Q))',
         'geometry list slider measure',
       ],
       [
@@ -650,13 +658,6 @@ export const EXAMPLES: Array<[string, Array<[string, string, string]>]> = [
           '(sqrt(S + δ), sqrt(S - δ)); # at δ = 0 both are the hypotenuse of the two wire lengths; ' +
           'polygon((0, 0), (a, 0), (a, b)); (sqrt(S), sqrt(S)); sqrt(S)',
         'geometry slider parametric tensor',
-      ],
-      [
-        'mean width of a cube',
-        '# a cube of side 2 is the sum of three segments of length 2; V = ([-1, 1], [-1, 1], [-1, 1]); ' +
-          'W = rotate(V, t/3, (1, 2, 3)); hull(W); meanwidth(W); # its shadow on a line along (1, 1, 1); ' +
-          'width(W, (1, 1, 1)); vector((2.5, 2.5, 2.5))',
-        'geometry 3d animated measure',
       ],
     ],
   ],

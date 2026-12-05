@@ -43,7 +43,7 @@ import {
   studentTPdf,
   weibullPdf,
 } from './specfn.ts';
-import { MEAN_WIDTH_FN, meanWidth } from './mean-width.ts';
+import { HULL_FN, hullAt } from './hull-value.ts';
 
 const enum Op {
   Const,
@@ -64,7 +64,7 @@ const enum Op {
   Sel,
   Fn4,
   /** A function of any number of arguments: the argument is how many. */
-  MeanWidth,
+  Hull,
   Loop,
 }
 
@@ -219,8 +219,8 @@ export function compileProg(e: Expr, slots: ReadonlyMap<string, number>): Prog {
         } else if (node.args.length === 4 && Object.hasOwn(FN4, node.name)) {
           code.push(Op.Fn4, FN4_NAMES.indexOf(node.name));
           push(-3);
-        } else if (node.name === MEAN_WIDTH_FN && node.args.length) {
-          code.push(Op.MeanWidth, node.args.length);
+        } else if (node.name === HULL_FN && node.args.length >= 2) {
+          code.push(Op.Hull, node.args.length);
           push(1 - node.args.length);
         } else {
           throw new Error(`Cannot evaluate ${plainFnName(node.name)}() here.`);
@@ -379,12 +379,10 @@ export function run(p: Prog, vars: ArrayLike<number>, stack: Float64Array): numb
         sp -= 3;
         stack[sp - 1] = FN4_TABLE[arg](stack[sp - 1], stack[sp], stack[sp + 1], stack[sp + 2]);
         break;
-      case Op.MeanWidth: {
-        // [meanwidth](dim, coordinates…): the hull is built from the values.
+      case Op.Hull: {
+        // [hull](k, c, coordinates…): the hull is built from the values.
         sp -= arg - 1;
-        const values: number[] = [];
-        for (let k = 0; k < arg - 1; k++) values.push(stack[sp + k]);
-        stack[sp - 1] = meanWidth(values, stack[sp - 1]);
+        stack[sp - 1] = hullAt(stack[sp - 1], stack[sp], stack, sp + 1, arg - 2);
         break;
       }
       // Comparisons yield 1/0 masks (0 for NaN operands, like a false branch).

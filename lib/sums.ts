@@ -21,6 +21,25 @@ export function expandSum(header: SumCall, body: Expr, ctx: Ctx): Expr {
   if (idxE.kind !== 'var') throw new Error(`Expected ${header.name}(n=1..N, …).`);
   const idx = idxE.name;
   if (RESERVED.has(idx)) throw new Error(`Cannot use "${idx}" as a ${sym} index (it is reserved).`);
+  // A count that is already a number — of a tuple, of a hull's corners —
+  // is that number, before the bounds are searched for a list to run over.
+  const counted = (b: Expr): Expr => {
+    if (b.kind !== 'call' || b.name !== 'count') {
+      const kids = childrenOf(b);
+      const mapped = kids.map(counted);
+      return mapped.some((k, i) => k !== kids[i]) ? mapChildren(b, c => mapped[kids.indexOf(c)]) : b;
+    }
+    if ([...freeVars(b)].some(v => ctx.opts.params?.has(v) || ctx.opts.openVars?.has(v))) return b;
+    try {
+      const n = ctx.rx(b, ctx);
+      return n.kind === 'num' ? n : b;
+    } catch {
+      return b;
+    }
+  };
+  const [lowest, highest] = [counted(loE), counted(hiE)];
+  if (lowest !== loE || highest !== hiE)
+    return expandSum({ ...header, args: [idxE, lowest, highest] } as SumCall, body, ctx);
   const listed = boundList(loE, hiE, sym, ctx);
   if (listed) {
     const { name, seq, values } = listed;
