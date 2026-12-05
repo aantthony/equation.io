@@ -156,7 +156,7 @@ export function initPanelSwipe(
 
   function showChip() {
     chip.hidden = false;
-    void chip.offsetWidth; // commit the hidden pose, so .shown transitions from it
+    chip.getBoundingClientRect(); // force layout: commit the hidden pose, so .shown transitions from it
     chip.classList.add('shown');
   }
 
