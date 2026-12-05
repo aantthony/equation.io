@@ -19,6 +19,7 @@ import {
   studentTPdf,
   weibullPdf,
 } from './specfn.ts';
+import { HULL_FN, hullCoord } from './hull-value.ts';
 
 export type IneqOp = '<' | '<=' | '>' | '>=';
 
@@ -1307,7 +1308,10 @@ function* addImplicitTokens(bare: Iterable<Token>): Iterable<Token> {
           ? token.str === '['
             ? touching && indexes(path ?? last!.str)
             : last!.str.endsWith('_') && activeListNames.has(last!.str)
-          : token.str === '[' && touching && last!.type === 'parenclose' && (closed === 'sort' || closed === '[list]'));
+          : token.str === '[' &&
+            touching &&
+            last!.type === 'parenclose' &&
+            (closed === 'sort' || closed === '[list]' || closed === '[at]'));
       const isFnCall =
         !isIndex &&
         !path?.includes('.') &&
@@ -1903,6 +1907,7 @@ export const EVAL_FNS: Record<string, (...xs: number[]) => number> = {
   sinc: sincFn,
   [ANGLE_FN]: angleFn,
   [ANGLE_RATE_FN]: angleRateFn,
+  [HULL_FN]: hullCoord,
   coth: cothFn,
   [GAMMA_PDF_FN]: gammaPdf,
   [BETA_PDF_FN]: betaPdf,

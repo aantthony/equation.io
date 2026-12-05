@@ -74,6 +74,9 @@ export interface MeasureHost {
   isList?(name: string): boolean;
   /** Names bound here (a function's parameters), so not the multisets x, u, … */
   bound(name: string): boolean;
+  /** The lists in `e` written out (lib/object-lists.ts): a list reduced
+   *  inside the argument — max(P.x cos(a) + P.y sin(a)) — is a number. */
+  written?(e: Expr): Expr;
 }
 
 /** A coordinate of the space a reduction runs over, with its natural range. */
@@ -152,8 +155,24 @@ export function reduceOverSet(name: string, raw: Expr, host: MeasureHost): { exp
   const names = new Set<string>();
   for (const e of whole) for (const n of freeVars(e)) if (CONTINUOUS.includes(n) && !host.bound(n)) names.add(n);
   const hidden = whole.flatMap(e => intervalsIn(e)).filter((h, k, all) => all.findIndex(o => o.key === h.key) === k);
-  if ((!names.size && !hidden.length) || whole.some(e => hasList(e, host))) {
-    return { arg: filtered ? resolved() : conds.length ? conds[0] : value };
+  const asList = () => ({ arg: filtered ? resolved() : conds.length ? conds[0] : value });
+  if (!names.size && !hidden.length) return asList();
+  const byKey = new Map(hidden.map((h, k) => [h.key, vr(`@iv${k}`)]));
+  const plain = (e: Expr) => (hidden.length ? replaceIntervals(e, h => byKey.get(h.key)!) : e);
+  if (whole.some(e => hasList(e, host))) {
+    // A list reduced inside the argument is a number, and the set is measured
+    // through it: mean(max(P.x cos(a) + P.y sin(a))) over an interval a is
+    // an integral, whatever list P is. A list left standing is a multiset.
+    if (!host.written) return asList();
+    let written: Expr[];
+    try {
+      written = whole.map(e => (hasList(e, host) ? host.written!(plain(e)) : e));
+    } catch {
+      return asList();
+    }
+    if (written.some(e => hasList(e, host))) return asList();
+    value = written.pop()!;
+    conds = written;
   }
   if (lone) {
     // One coordinate, x or an interval: its kept members are numbers.
@@ -176,12 +195,8 @@ export function reduceOverSet(name: string, raw: Expr, host: MeasureHost): { exp
     coords.push({ name: n, lo: geometric ? NEG_INF : num(0), hi: geometric ? INF : num(1), geometric });
   }
   hidden.forEach((h, k) => coords.push({ name: `@iv${k}`, lo: h.lo, hi: h.hi, geometric: false }));
-  if (hidden.length) {
-    const byKey = new Map(hidden.map((h, k) => [h.key, vr(`@iv${k}`)]));
-    const plain = (e: Expr) => replaceIntervals(e, h => byKey.get(h.key)!);
-    conds = conds.map(plain);
-    value = plain(value);
-  }
+  conds = conds.map(plain);
+  value = plain(value);
   const cs = conds.flatMap(c => comparisons(c));
   return { expr: reduceMeasure(name, cs, value, coords, host) };
 }
@@ -741,9 +756,39 @@ function shellsAt(
 
 /** min or max over a bounded product of ranges: a dense grid, then a local
  *  refinement around the best point. */
+/** Samples of a range an extremum that follows something is taken over. */
+export const EXTREMUM_SAMPLES = 96;
+
 function extremum(name: 'min' | 'max', value: Expr, coords: Coord[], host: MeasureHost): Expr {
   const what = `${name} over a continuous set`;
   if (value.kind === 'vec') throw new Error(`${name} compares numbers; that set holds points.`);
+  // What the value follows rather than ranges over: a function's parameter,
+  // t, or a plane variable left unbounded. Then there is no one number to
+  // measure, and the extremum is taken over samples of the one range left,
+  // written out — an expression in what it follows, as a list's max is. So
+  // F(z) = max(z q - f(q)) over q = interval(0, 2) is the Legendre transform
+  // of f, a function of z, and y = F(x) its graph.
+  const open = coords.filter(c => isInf(c.lo, -1) || isInf(c.hi, 1));
+  const ranged = coords.filter(c => !open.includes(c));
+  const read = [value, ...ranged.flatMap(c => [c.lo, c.hi])].flatMap(e => [...freeVars(e)]);
+  const followed = read.some(n => !ranged.some(c => c.name === n) && (n === 't' || host.bound(n)));
+  if ((followed || open.some(c => read.includes(c.name))) && ranged.length === 1) {
+    const [c] = ranged;
+    const width: Expr = { kind: 'bin', op: '-', a: c.hi, b: c.lo };
+    const samples = Array.from({ length: EXTREMUM_SAMPLES + 1 }, (_, k) =>
+      substVars(value, { [c.name]: add(c.lo, mul(num(k / EXTREMUM_SAMPLES), width)) }),
+    );
+    // Paired off as a balanced tree, not a chain: a derivative of it then
+    // repeats each sample a few times over, not once per sample after it.
+    let level = samples;
+    while (level.length > 1) {
+      const next: Expr[] = [];
+      for (let k = 0; k < level.length; k += 2)
+        next.push(k + 1 < level.length ? { kind: 'call', name, args: [level[k], level[k + 1]] } : level[k]);
+      level = next;
+    }
+    return level[0];
+  }
   if (coords.length > 2) throw new Error(`${what} takes at most two continuous variables.`);
   if (coords.some(c => isInf(c.lo, -1) || isInf(c.hi, 1))) {
     throw new Error(`${what} needs a bounded set: restrict it, like ${name}({0 < x < 1: …}).`);

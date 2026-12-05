@@ -9,7 +9,7 @@ import { childrenOf, freeVars, isRecur, loopLeaves, structuralDiagnostic, substV
  * which lets equations like im(ln(w)) = 1 flow through the implicit-curve path.
  */
 import { type Expr, plainFnName } from './expr.ts';
-import { FN_GLSL, HELPER_SELF, condGLSL, declareHelper, piecewiseGLSL, toGLSL } from './glsl.ts';
+import { HELPER_SELF, callGLSL, condGLSL, declareHelper, piecewiseGLSL, toGLSL } from './glsl.ts';
 
 export type Typed = { type: 'real'; code: string } | { type: 'complex'; code: string };
 
@@ -226,8 +226,13 @@ export function compileTyped(e: Expr, env: Record<string, Typed> = {}, complexNa
         return { type: 'real', code: C_TO_REAL[e.name](promote(args[0])) };
       }
       if (!anyComplex) {
-        const name = FN_GLSL[e.name] ?? e.name;
-        return { type: 'real', code: `${name}(${args.map(a => a.code).join(', ')})` };
+        return {
+          type: 'real',
+          code: callGLSL(
+            e.name,
+            args.map(a => a.code),
+          ),
+        };
       }
       const fn = C_FNS[e.name];
       return { type: 'complex', code: `${fn}(${promote(args[0])})` };

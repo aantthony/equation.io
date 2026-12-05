@@ -1,4 +1,5 @@
 import { notACondition, structuralDiagnostic } from './expr.ts';
+import { HULL_FN, HULL_GLSL_MAX } from './hull-value.ts';
 import { diff } from './diff.ts';
 /**
  * Compile a symbolic Expr to a GLSL expression (float-valued).
@@ -47,6 +48,75 @@ export const FN_GLSL: Record<string, string> = {
   [T_PDF_FN]: 'eq_tpdf',
   [WEIBULL_PDF_FN]: 'eq_weibullpdf',
 };
+
+/**
+ * The hulls the expression being emitted reads: each one's call, by its
+ * points. toGLSL writes them once, ahead of the expression that reads them.
+ */
+let hullCalls: Map<string, string> | null = null;
+
+/**
+ * A call to a real function of real arguments, already compiled. All but one
+ * are `name(a, b, …)`; `[hull]` reads a corner of a hull that is wrapped
+ * once, ahead of the whole expression.
+ *
+ * A row reads every coordinate of every corner, and a shader compiler puts
+ * a function's body wherever it is called: sixteen reads of a triangle and a
+ * point were sixteen copies of the wrapping loop, in every copy of the row,
+ * and half a minute to compile. So wrapping is one call — toGLSL writes it
+ * first, `(wrap(points), expression)` — and a read is an array lookup.
+ */
+export function callGLSL(name: string, args: readonly string[]): string {
+  if (name !== HULL_FN) return `${FN_GLSL[name] ?? name}(${args.join(', ')})`;
+  // (The position and the coordinate are numbers lowering wrote.)
+  const n = (args.length - 2) / 2;
+  if (n > HULL_GLSL_MAX)
+    throw new Error(`A hull of points that depend on x and y takes at most ${HULL_GLSL_MAX} of them (got ${n}).`);
+  const points = Array.from({ length: n }, (_, k) => `vec2(${args[2 + 2 * k]}, ${args[3 + 2 * k]})`).join(', ');
+  const hull = hullHelper(n, points);
+  const wrap = `${hull}(vec2[${n}](${points}))`;
+  const read = `${hull}_h[${Number(args[0])}].${Number(args[1]) ? 'y' : 'x'}`;
+  if (!hullCalls) return `(${wrap}, ${read})`;
+  hullCalls.set(hull, wrap);
+  return read;
+}
+
+/**
+ * The convex hull of n points: its corners into `_h`, anticlockwise from the
+ * lowest of the leftmost, then the last corner again to the end, so a read
+ * is one fixed position (hullAt in lib/hull-value.ts is the CPU twin). Each step takes the point no other
+ * lies right of — the farthest, among those in line. One per set of points
+ * (the comment is what tells two apart), since each keeps its own corners.
+ */
+function hullHelper(n: number, points: string): string {
+  const S = HELPER_SELF;
+  return declareHelper(`// The hull of ${points}.
+vec2 ${S}_h[${n}];
+float ${S}(vec2 p[${n}]) {
+  int start = 0;
+  for (int i = 1; i < ${n}; i++) {
+    if (p[i].x < p[start].x || (p[i].x == p[start].x && p[i].y < p[start].y)) start = i;
+  }
+  int at = start;
+  int m = 0;
+  for (int s = 0; s < ${n}; s++) {
+    ${S}_h[m++] = p[at];
+    int next = at;
+    for (int j = 0; j < ${n}; j++) {
+      if (p[j] == p[at]) continue;
+      if (next == at) { next = j; continue; }
+      vec2 a = p[next] - p[at];
+      vec2 b = p[j] - p[at];
+      float c = a.x * b.y - a.y * b.x;
+      if (c < 0.0 || (c == 0.0 && dot(b, b) > dot(a, a))) next = j;
+    }
+    if (next == at || p[next] == p[start]) break;
+    at = next;
+  }
+  for (int i = m; i < ${n}; i++) ${S}_h[i] = ${S}_h[m - 1];
+  return 0.0;
+}`);
+}
 
 /** Helper functions some expressions need; prepend once to the shader. */
 export const GLSL_PRELUDE = `
@@ -596,6 +666,19 @@ export const uniformName = (p: string): string =>
  * so the caller must declare/provide them (e.g. as function parameters).
  */
 export function toGLSL(e: Expr): string {
+  // The hulls e reads are wrapped once, before it (callGLSL).
+  const outer = hullCalls;
+  const calls = (hullCalls = new Map<string, string>());
+  let code: string;
+  try {
+    code = emitGLSL(e);
+  } finally {
+    hullCalls = outer;
+  }
+  return calls.size ? `(${[...calls.values()].join(', ')}, ${code})` : code;
+}
+
+function emitGLSL(e: Expr): string {
   switch (e.kind) {
     case 'index':
     case 'range':
@@ -613,12 +696,12 @@ export function toGLSL(e: Expr): string {
     case 'var':
       return e.name;
     case 'neg':
-      return `(-${toGLSL(e.a)})`;
+      return `(-${emitGLSL(e.a)})`;
     case 'bin': {
       const loop = fourierLoop(e);
       if (loop) return `(${loop.call('0.0')}).x`;
-      const a = toGLSL(e.a);
-      const b = toGLSL(e.b);
+      const a = emitGLSL(e.a);
+      const b = emitGLSL(e.b);
       if (e.op === '^') {
         if (e.b.kind === 'num' && Number.isInteger(e.b.value) && e.b.value >= 1 && e.b.value <= 8) {
           // Small integer powers: expand to products (fast, exact for negative
@@ -643,11 +726,10 @@ export function toGLSL(e: Expr): string {
       if (e.name === 'sum' || e.name === 'prod') {
         throw new Error(`${e.name === 'sum' ? 'Σ' : 'Π'} must be expanded before it can be drawn as a curve.`);
       }
-      const name = FN_GLSL[e.name] ?? e.name;
-      return `${name}(${e.args.map(toGLSL).join(', ')})`;
+      return callGLSL(e.name, e.args.map(emitGLSL));
     }
     case 'eq':
-      return `(${toGLSL(e.l)} - (${toGLSL(e.r)}))`;
+      return `(${emitGLSL(e.l)} - (${emitGLSL(e.r)}))`;
     case 'ineq':
       throw new Error('Inequality in scalar context.');
     case 'vec':
@@ -659,7 +741,7 @@ export function toGLSL(e: Expr): string {
     case 'text':
       throw new Error('Text cannot be plotted — it can only be compared, inside a filter.');
     case 'piecewise':
-      return piecewiseGLSL(e, toGLSL);
+      return piecewiseGLSL(e, emitGLSL);
     case 'loop':
       // compileTyped (lib/complex.ts) emits loops; it types the params.
       throw new Error('A recursive function cannot be used here yet.');
