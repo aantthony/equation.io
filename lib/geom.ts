@@ -66,6 +66,7 @@ import {
   vectorTensor,
   wedge,
 } from './tensor.ts';
+import { rankCall } from './rank.ts';
 import { actionNode } from './glyphs.ts';
 import {
   type Flat,
@@ -341,7 +342,8 @@ function withMatrices<T>(getTensor: GetTensor, isList: IsList, run: () => T): T 
  *  (So is a tensor value already made, such as the total of a multiset of them.) */
 const tensorOp = (e: Expr): boolean =>
   (e.kind === 'bin' && (e.glyph === 'outer' || e.glyph === 'wedge')) ||
-  (e.kind === 'call' && (e.name === 'outer' || e.name === 'wedge' || e.name === 'contract' || e.name === TENSOR_CALL));
+  (e.kind === 'call' &&
+    (e.name === 'outer' || e.name === 'wedge' || e.name === 'contract' || e.name === 'rank' || e.name === TENSOR_CALL));
 
 /** Whether a tuple literal holds a row that is no point — a longer tuple, or
  *  a tuple of tuples — so it may be a tensor rather than a tuple of points. */
@@ -466,6 +468,30 @@ function lowerTensor(e: Expr, lo: (n: Expr) => LV, getMat: GetMat): Tensor | nul
           }
           const [t, i, j] = e.args;
           return contract(any(t), constIndex(i, 'An index') - 1, constIndex(j, 'An index') - 1);
+        }
+        if (e.name === 'rank') {
+          if (!e.args.length)
+            throw new Error('rank takes a matrix, rank(M), or a tensor and the indices of a cut: rank(T, 1).');
+          const t = any(e.args[0]);
+          const order = t.shape.length;
+          const cut = [...new Set(e.args.slice(1).map(i => constIndex(i, 'An index of a cut') - 1))];
+          if (cut.some(i => i < 0 || i >= order))
+            throw new Error(
+              order
+                ? `That tensor has indices 1 to ${order}: a cut names some of them.`
+                : 'A number has no indices to cut.',
+            );
+          if (!cut.length) {
+            if (order > 2)
+              throw new Error(
+                `The rank of a tensor of order ${order} is not computed (no elimination finds it). Its rank across a cut is: rank(T, 1) sets index 1 against the rest.`,
+              );
+            // A matrix is cut between its two indices; a vector is one row.
+            if (order === 2) cut.push(0);
+          } else if (cut.length === order) {
+            throw new Error('A cut leaves an index on each side: rank(T, 1) sets index 1 against the rest.');
+          }
+          return scalarTensor(rankCall(t, cut));
         }
         if (e.args.length < 2) throw new Error(`${e.name} takes two or more vectors or tensors: ${e.name}(a, b).`);
         const f = e.name === 'outer' ? outer : wedge;

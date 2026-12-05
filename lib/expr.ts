@@ -20,6 +20,7 @@ import {
   weibullPdf,
 } from './specfn.ts';
 import { HULL_FN, hullCoord } from './hull-value.ts';
+import { RANK_FN, rankValue } from './rank.ts';
 
 export type IneqOp = '<' | '<=' | '>' | '>=';
 
@@ -223,6 +224,7 @@ export function legacyCallArgs(name: string, args: readonly Expr[]): readonly Ex
     'outer',
     'wedge',
     'contract',
+    'rank',
     // Multivectors take vectors whole: gp((1, 0), (0, 1)) is e_xy.
     'gp',
     'rev',
@@ -353,6 +355,7 @@ export const FUNCTIONS = new Set([
   'outer',
   'wedge',
   'contract',
+  'rank',
   // Multivectors and quaternions (see clifford.ts), lowered the same way.
   'gp',
   'rev',
@@ -446,6 +449,7 @@ export const SHADOWABLE_FNS: ReadonlySet<string> = new Set([
   'outer',
   'wedge',
   'contract',
+  'rank',
   'interval',
   'gp',
   'rev',
@@ -1908,6 +1912,7 @@ export const EVAL_FNS: Record<string, (...xs: number[]) => number> = {
   [ANGLE_FN]: angleFn,
   [ANGLE_RATE_FN]: angleRateFn,
   [HULL_FN]: hullCoord,
+  [RANK_FN]: rankValue,
   coth: cothFn,
   [GAMMA_PDF_FN]: gammaPdf,
   [BETA_PDF_FN]: betaPdf,

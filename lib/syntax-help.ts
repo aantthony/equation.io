@@ -137,6 +137,10 @@ const signatures: Record<string, [string, string]> = {
   outer: ['outer(a, b) or a ⊗ b', 'Outer (tensor) product: (a ⊗ b)_ij = a_i b_j, of vectors, matrices or tensors'],
   wedge: ['wedge(a, b) or a ∧ b', 'Wedge product a ⊗ b − b ⊗ a: a bivector, read out as its antisymmetric matrix'],
   contract: ['contract(T, i, j)', 'Sum a tensor over indices i = j (1-based): contract(M, 1, 2) is trace(M)'],
+  rank: [
+    'rank(M)',
+    'The rank of a matrix; rank(T, i, …) is a tensor’s rank across the cut of indices i, … from the rest',
+  ],
   action: ['action(M)', 'Draw what a 2×2 or 3×3 matrix does to the unit square, circle and axes'],
   streamlines: [
     'streamlines(M)',

@@ -535,6 +535,24 @@ export const EXAMPLES: Array<[string, Array<[string, string, string]>]> = [
           'S = ((0, 0), (3, 0), (3, 1), (1, 1), (1, 2), (0, 2)); polygon(S); H polygon(S)',
         'tensor matrix geometry slider',
       ],
+      // The rank across a cut counts what crosses it: log2 of it, the wires.
+      [
+        'rank across a cut: wires that cross',
+        'I = ((1, 0), (0, 1)); # two wires: indices 1–2 are one, 3–4 the other; T = I ⊗ I; ' +
+          '# a cut between the wires crosses neither; rank(T, 1, 2); ' +
+          '# a cut through both carries two bits; rank(T, 1, 3); log2(rank(T, 1, 3)); ' +
+          '# three parties sharing one bit (GHZ) and one excitation (W): every cut has rank 2; ' +
+          'G = (1, 0) ⊗ (1, 0) ⊗ (1, 0) + (0, 1) ⊗ (0, 1) ⊗ (0, 1); rank(G, 1); ' +
+          'W = (1, 0) ⊗ (1, 0) ⊗ (0, 1) + (1, 0) ⊗ (0, 1) ⊗ (1, 0) + (0, 1) ⊗ (1, 0) ⊗ (1, 0); rank(W, 1); ' +
+          '# and ranks multiply under ⊗: two copies of GHZ; rank(G ⊗ G, 1, 4)',
+        'tensor measure',
+      ],
+      [
+        'rank drops: a square squashed to a line',
+        'a = 1.5; M = ((1, a), (2, 4)); view(x = -2..6, y = -2..7); ' +
+          '# drag a to 2: the rows line up, the unit square’s image collapses; action(M); rank(M); det(M)',
+        'tensor matrix slider measure',
+      ],
       // A ⊗ B is rank 4; contracting its middle pair is the matrix product.
       [
         'product = outer, then contract',

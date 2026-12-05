@@ -1,5 +1,6 @@
 import { notACondition, structuralDiagnostic } from './expr.ts';
 import { HULL_FN, HULL_GLSL_MAX } from './hull-value.ts';
+import { RANK_FN, RANK_GLSL_MAX } from './rank.ts';
 import { diff } from './diff.ts';
 /**
  * Compile a symbolic Expr to a GLSL expression (float-valued).
@@ -67,6 +68,14 @@ let hullCalls: Map<string, string> | null = null;
  * first, `(wrap(points), expression)` — and a read is an array lookup.
  */
 export function callGLSL(name: string, args: readonly string[]): string {
+  if (name === RANK_FN) {
+    // (The shape is two numbers lowering wrote.)
+    const [rows, columns] = [Number(args[0]), Number(args[1])];
+    const n = rows * columns;
+    if (n !== args.length - 2 || n > RANK_GLSL_MAX)
+      throw new Error(`A rank that depends on x and y takes a matrix of at most ${RANK_GLSL_MAX} entries (got ${n}).`);
+    return `${rankHelper(rows, columns)}(float[${n}](${args.slice(2).join(', ')}))`;
+  }
   if (name !== HULL_FN) return `${FN_GLSL[name] ?? name}(${args.join(', ')})`;
   // (The position and the coordinate are numbers lowering wrote.)
   const n = (args.length - 2) / 2;
@@ -115,6 +124,54 @@ float ${S}(vec2 p[${n}]) {
   }
   for (int i = m; i < ${n}; i++) ${S}_h[i] = ${S}_h[m - 1];
   return 0.0;
+}`);
+}
+
+/**
+ * The rank of a rows × columns matrix, its entries row by row: elimination
+ * with full pivoting, a pivot counting while it stands clear of rounding
+ * (rankAt in lib/rank.ts is the CPU twin, at double precision). One per shape.
+ */
+function rankHelper(rows: number, columns: number): string {
+  const S = HELPER_SELF;
+  const n = rows * columns;
+  return declareHelper(`float ${S}(float a[${n}]) {
+  float scale = 0.0;
+  for (int k = 0; k < ${n}; k++) {
+    if (isnan(a[k]) || isinf(a[k])) return EQ_NAN;
+    scale = max(scale, abs(a[k]));
+  }
+  if (scale == 0.0) return 0.0;
+  float low = scale * ${(1e-5 * Math.max(rows, columns)).toExponential(1)};
+  int rank = 0;
+  for (; rank < ${Math.min(rows, columns)}; rank++) {
+    float best = 0.0;
+    int br = rank;
+    int bc = rank;
+    for (int r = rank; r < ${rows}; r++) {
+      for (int c = rank; c < ${columns}; c++) {
+        float v = abs(a[r * ${columns} + c]);
+        if (v > best) { best = v; br = r; bc = c; }
+      }
+    }
+    if (best <= low) break;
+    for (int c = 0; c < ${columns}; c++) {
+      float v = a[rank * ${columns} + c];
+      a[rank * ${columns} + c] = a[br * ${columns} + c];
+      a[br * ${columns} + c] = v;
+    }
+    for (int r = 0; r < ${rows}; r++) {
+      float v = a[r * ${columns} + rank];
+      a[r * ${columns} + rank] = a[r * ${columns} + bc];
+      a[r * ${columns} + bc] = v;
+    }
+    float pivot = a[rank * ${columns} + rank];
+    for (int r = rank + 1; r < ${rows}; r++) {
+      float f = a[r * ${columns} + rank] / pivot;
+      for (int c = rank; c < ${columns}; c++) a[r * ${columns} + c] -= f * a[rank * ${columns} + c];
+    }
+  }
+  return float(rank);
 }`);
 }
 
