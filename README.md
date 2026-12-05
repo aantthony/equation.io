@@ -35,7 +35,7 @@ Deployed as a Cloudflare Worker. The page is `web/`; the mathematics is `lib/`.
   and the random-variable system (`dist-system.ts`). The family table is
   `dist-families.ts`.
 - Geometry, tensors, measures, lists, and automata make up the rest of `lib/`:
-  `geom.ts`, `pga.ts`, `clifford.ts`, `tensor.ts`, `hull-value.ts`, `measure.ts`,
+  `geom.ts`, `pga.ts`, `clifford.ts`, `tensor.ts`, `rank.ts`, `hull-value.ts`, `measure.ts`,
   `list.ts`, `automaton.ts`, and the modules beside them. `compiler.ts` turns a classified
   row into a CPU plan and a GLSL plan (`glsl.ts`).
 - `web/main.ts` is the equation editor and the boot. `web/session.ts` owns the

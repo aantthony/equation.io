@@ -1356,6 +1356,22 @@ or link-only requests. Clients without MCP Apps support can open share_url.
     `contract(A ⊗ B, 2, 3)` is the product `A B`. Juxtaposition contracts
     the last index of the left with the first of the right, so `T v` and
     `A B` (2×3 by 3×2) work.
+  - `rank(M)` is the rank of a matrix of any shape — how many of its rows
+    are independent — counted from its numbers by elimination, so entries
+    may hold sliders and t and the readout follows them:
+    `rank(((1, 2), (2, 4)))` is 1, and `a = 2; rank(((1, a), (2, 4)))` jumps
+    to 2 as a leaves 2 (entries within 1e-10 of dependence, relative to the
+    largest, count as dependent). `rank(T, i, …)` is a tensor's rank across
+    a cut: its indices i, … (1-based, written as numbers) against the rest,
+    the rank of that flattening. With `I = ((1, 0), (0, 1))`, two wires are
+    `T = I ⊗ I`: `rank(T, 1, 2)` is 1 (the cut crosses neither) and
+    `rank(T, 1, 3)` is 4 (it crosses both: 2 bits). The rank of a tensor of
+    order 3 or more with no cut — the fewest products a ⊗ b ⊗ c that add to
+    it — is not computed (an error that says to name a cut); each flattening
+    rank is a lower bound for it. A vector has rank 1 (0 if it is zero). In
+    x and y it is a field (a matrix of at most 64 entries):
+    `rank(((floor(x), floor(y)), (1, 2))) - 1.5` picks out the cells where
+    the rows are dependent.
   - `a ∧ b` (`wedge(a, b)`) is `a ⊗ b − b ⊗ a`, a bivector, read out as its
     antisymmetric matrix; it is also a matrix, `(a ∧ b) v = a (b·v) − b (a·v)`.
     `e_x ∧ e_y ∧ e_z` is the rank-3 volume element (∧ is associative); in 3D
