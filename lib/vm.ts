@@ -44,6 +44,7 @@ import {
   weibullPdf,
 } from './specfn.ts';
 import { HULL_FN, hullAt } from './hull-value.ts';
+import { RANK_FN, rankAt } from './rank.ts';
 
 const enum Op {
   Const,
@@ -65,6 +66,7 @@ const enum Op {
   Fn4,
   /** A function of any number of arguments: the argument is how many. */
   Hull,
+  Rank,
   Loop,
 }
 
@@ -221,6 +223,9 @@ export function compileProg(e: Expr, slots: ReadonlyMap<string, number>): Prog {
           push(-3);
         } else if (node.name === HULL_FN && node.args.length >= 2) {
           code.push(Op.Hull, node.args.length);
+          push(1 - node.args.length);
+        } else if (node.name === RANK_FN && node.args.length >= 3) {
+          code.push(Op.Rank, node.args.length);
           push(1 - node.args.length);
         } else {
           throw new Error(`Cannot evaluate ${plainFnName(node.name)}() here.`);
@@ -383,6 +388,12 @@ export function run(p: Prog, vars: ArrayLike<number>, stack: Float64Array): numb
         // [hull](k, c, coordinates…): the hull is built from the values.
         sp -= arg - 1;
         stack[sp - 1] = hullAt(stack[sp - 1], stack[sp], stack, sp + 1, arg - 2);
+        break;
+      }
+      case Op.Rank: {
+        // [rank](rows, columns, entries…): counted from the values.
+        sp -= arg - 1;
+        stack[sp - 1] = arg - 2 === stack[sp - 1] * stack[sp] ? rankAt(stack[sp - 1], stack[sp], stack, sp + 1) : NaN;
         break;
       }
       // Comparisons yield 1/0 masks (0 for NaN operands, like a false branch).
