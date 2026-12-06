@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Equation.io — worksheet (prototype)</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="./worksheet.css">
+  <script src="/theme.js?no-inline"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/">Equation<span>.io</span></a>
+    <span class="mode">Worksheet <em>prototype</em></span>
+    <nav class="examples" id="examples" aria-label="Example worksheets"></nav>
+    <div class="actions">
+      <a class="button" id="open-graph" href="/">Open as graph</a>
+      <button class="button" id="copy-link" type="button">Copy link</button>
+    </div>
+  </header>
+  <main class="sheet" id="sheet"></main>
+  <footer class="foot">
+    Each row is an ordinary equation.io row: the same link opens as this worksheet or as a graph.
+    Lines starting with <code>#</code> are prose, <code>##</code> a heading, and <code>---</code> starts a new figure.
+  </footer>
+  <script type="module" src="./worksheet.ts"></script>
+</body>
+</html>
