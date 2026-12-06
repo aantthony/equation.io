@@ -1360,8 +1360,9 @@ or link-only requests. Clients without MCP Apps support can open share_url.
     are independent — counted from its numbers by elimination, so entries
     may hold sliders and t and the readout follows them:
     `rank(((1, 2), (2, 4)))` is 1, and `a = 2; rank(((1, a), (2, 4)))` jumps
-    to 2 as a leaves 2 (entries within 1e-10 of dependence, relative to the
-    largest, count as dependent). `rank(T, i, …)` is a tensor's rank across
+    to 2 as a leaves 2 (only rounding counts as dependence: about 1e-12 of
+    the largest entry on the CPU, 1e-5 in a field drawn over x and y, which
+    runs in single precision). `rank(T, i, …)` is a tensor's rank across
     a cut: its indices i, … (1-based, written as numbers) against the rest,
     the rank of that flattening. With `I = ((1, 0), (0, 1))`, two wires are
     `T = I ⊗ I`: `rank(T, 1, 2)` is 1 (the cut crosses neither) and

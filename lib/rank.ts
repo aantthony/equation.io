@@ -20,8 +20,14 @@ export const RANK_FN = '[rank]';
 /** Entries of a matrix a shader's copy takes (a row where they depend on x and y). */
 export const RANK_GLSL_MAX = 64;
 
-/** An entry below this, relative to the largest, is a zero that rounding left. */
-const RANK_TOLERANCE = 1e-10;
+/** A pivot below this, relative to the largest entry (and times the larger
+ *  side), is a zero that rounding left: a few thousand times a double's
+ *  epsilon, so rounding is dependence but entries of very different sizes,
+ *  ((1e11, 0), (0, 1)), are not. */
+const RANK_TOLERANCE = 1e-12;
+
+/** Elimination's working copy, kept between calls. */
+let scratch = new Float64Array(16);
 
 /**
  * The rank of the rows × columns matrix whose entries are `count` numbers
@@ -30,9 +36,11 @@ const RANK_TOLERANCE = 1e-10;
  */
 export function rankAt(rows: number, columns: number, read: ArrayLike<number>, from: number): number {
   if (!(rows >= 1) || !(columns >= 1)) return NaN;
-  const a = new Float64Array(rows * columns);
+  // One buffer, grown as needed: the VM calls this once per sample.
+  if (scratch.length < rows * columns) scratch = new Float64Array(rows * columns);
+  const a = scratch;
   let scale = 0;
-  for (let k = 0; k < a.length; k++) {
+  for (let k = 0; k < rows * columns; k++) {
     const v = read[from + k];
     if (!Number.isFinite(v)) return NaN;
     a[k] = v;

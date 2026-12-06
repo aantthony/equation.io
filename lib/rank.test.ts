@@ -22,6 +22,8 @@ describe('rankValue', () => {
     // Scale does not matter.
     expect(rankValue(2, 2, 1e-20, 2e-20, 3e-20, 4e-20)).toBe(2);
     expect(rankValue(2, 2, 1e20, 2e20, 2e20, 4e20)).toBe(1);
+    // Nor do entries of very different sizes.
+    expect(rankValue(2, 2, 1e11, 0, 0, 1)).toBe(2);
   });
 
   it('has no value without its numbers', () => {

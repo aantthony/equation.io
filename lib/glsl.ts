@@ -72,7 +72,9 @@ export function callGLSL(name: string, args: readonly string[]): string {
     // (The shape is two numbers lowering wrote.)
     const [rows, columns] = [Number(args[0]), Number(args[1])];
     const n = rows * columns;
-    if (n !== args.length - 2 || n > RANK_GLSL_MAX)
+    if (!Number.isInteger(n) || n !== args.length - 2)
+      throw new Error(`A rank's shape (${args[0]}×${args[1]}) does not match its ${args.length - 2} entries.`);
+    if (n > RANK_GLSL_MAX)
       throw new Error(`A rank that depends on x and y takes a matrix of at most ${RANK_GLSL_MAX} entries (got ${n}).`);
     return `${rankHelper(rows, columns)}(float[${n}](${args.slice(2).join(', ')}))`;
   }

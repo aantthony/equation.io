@@ -355,11 +355,11 @@ const NOT_A_TENSOR_VALUE = (t: Tensor): string =>
   `${shapeText(t.shape).replace('a', 'A')} is not a number or a point here — contract it, like contract(T, 1, 2), or give it a row of its own to read it.`;
 
 /** A constant whole-number argument, such as an index of contract. */
-function constIndex(e: Expr, what: string): number {
+function constIndex(e: Expr, what: string, like = 'contract(T, 1, 2) or T[2]'): number {
   let v = NaN;
   if (e.kind === 'num') v = e.value;
   else if (e.kind === 'neg' && e.a.kind === 'num') v = -e.a.value;
-  if (!Number.isInteger(v)) throw new Error(`${what} is a whole number written out, like contract(T, 1, 2) or T[2].`);
+  if (!Number.isInteger(v)) throw new Error(`${what} is a whole number written out, like ${like}.`);
   return v;
 }
 
@@ -474,7 +474,7 @@ function lowerTensor(e: Expr, lo: (n: Expr) => LV, getMat: GetMat): Tensor | nul
             throw new Error('rank takes a matrix, rank(M), or a tensor and the indices of a cut: rank(T, 1).');
           const t = any(e.args[0]);
           const order = t.shape.length;
-          const cut = [...new Set(e.args.slice(1).map(i => constIndex(i, 'An index of a cut') - 1))];
+          const cut = [...new Set(e.args.slice(1).map(i => constIndex(i, 'An index of a cut', 'rank(T, 1, 2)') - 1))];
           if (cut.some(i => i < 0 || i >= order))
             throw new Error(
               order
