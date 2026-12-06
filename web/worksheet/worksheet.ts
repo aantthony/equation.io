@@ -17,7 +17,6 @@ import { SHEET_EXAMPLES } from './examples.ts';
 
 const sheet = document.getElementById('sheet')!;
 const examplesNav = document.getElementById('examples')!;
-const openGraph = document.getElementById('open-graph') as HTMLAnchorElement;
 const copyLink = document.getElementById('copy-link') as HTMLButtonElement;
 
 let rows: string[] = [];
@@ -174,7 +173,6 @@ function figureSrc(payload: string): string {
 function sync(): void {
   const payload = encodePayload(rows);
   history.replaceState(null, '', `#${payload}`);
-  openGraph.href = `/#${payload}`;
   for (const a of examplesNav.querySelectorAll('a')) {
     a.classList.toggle('on', a.dataset.payload === payload);
   }
