@@ -1250,6 +1250,10 @@ html[data-embed] #try-another,
 html[data-embed] #open-csv {
   display: none;
 }
+html[data-plot] #panel-chip,
+html[data-plot] #theme-toggle {
+  display: none;
+}
 html[data-embed] #state-reset {
   right: 34px;
 }

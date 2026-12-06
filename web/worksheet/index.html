@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Worksheet — equation.io</title>
+  <title>Notebook — equation.io</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="stylesheet" href="/worksheet/worksheet.css">
   <script src="/theme.js?no-inline"></script>
@@ -11,18 +11,14 @@
 <body>
   <header class="bar">
     <a class="brand" href="/">Equation<span>.io</span></a>
-    <span class="mode">Worksheet</span>
-    <nav class="examples" id="examples" aria-label="Example worksheets"></nav>
+    <span class="mode">Notebook</span>
     <div class="actions">
+      <button class="button" id="new" type="button">New</button>
       <button class="button" id="copy-link" type="button">Copy link</button>
     </div>
   </header>
   <main class="sheet" id="sheet"></main>
-  <footer class="foot">
-    Each row is an ordinary equation.io row: the same link opens as this worksheet or as a graph.
-    <code>#</code> starts a heading, <code>"…"</code> is prose, <code>&gt;</code> a question to the AI,
-    <code>?</code> a question equation.io grades, and <code>---</code> a new figure.
-  </footer>
+  <footer class="foot">Shift+Enter runs a cell. The link holds the whole notebook, and opens as a graph too.</footer>
   <script type="module" src="/worksheet/worksheet.ts"></script>
 </body>
 </html>

@@ -10,7 +10,7 @@
 import { splitStatements } from './statements.ts';
 
 const LINK_UNSAFE = /[()!'*]/g;
-const ESCAPED_PERCENT_VERSION = '~2~';
+export const ESCAPED_PERCENT_VERSION = '~2~';
 
 /**
  * A `;` a row means — `people[people.city == "a;b"]`, a file named

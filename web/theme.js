@@ -4,6 +4,8 @@
   if (window.self !== window.top && !document.documentElement.hasAttribute('data-mcp-app')) {
     document.documentElement.setAttribute('data-embed', '');
     document.documentElement.setAttribute('data-embed-boot', '');
+    // A notebook's plot (web/worksheet/): the picture alone, no editor chip.
+    if (/[?&]plot\b/.test(location.search)) document.documentElement.setAttribute('data-plot', '');
   }
   try {
     var s = localStorage.getItem('eq-theme');
