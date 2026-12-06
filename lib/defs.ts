@@ -1636,8 +1636,6 @@ function drawnFrom(name: string, e: Expr): Expr {
  *  (so nothing is captured), the same every time the row resolves. */
 const mapName = (fn: string, k: number) => `@${fn}:${k}`;
 
-/** Whether a resolved argument may be a list: a literal, a column, or a
- *  name (or a dotted column of one) the document defines as a list. */
 /** The items of a named tuple — one value, in order (docs/multisets.md §3)
  *  — or null for any other name. */
 function namedTuple(name: string, opts: ResolveOpts): readonly Expr[] | null {
@@ -1653,6 +1651,8 @@ function namedTuple(name: string, opts: ResolveOpts): readonly Expr[] | null {
   return axes.length === 1 && axes[0].ordered ? seq.items : null;
 }
 
+/** Whether a resolved argument may be a list: a literal, a column, or a
+ *  name (or a dotted column of one) the document defines as a list. */
 function mayBeList(a: Expr, opts: ResolveOpts): boolean {
   if (a.kind === 'list' || a.kind === 'data') return true;
   // A tuple arrives whole: it is one value, not a member at a time.
@@ -1920,7 +1920,7 @@ function namedCondition(raw: Expr, resolved: Expr, ctx: Ctx): Expr {
 }
 
 /** Builtins that take a hull as the figure, not as its corners. */
-const HULL_FIGURE_FNS = new Set(['rotate', 'hull']);
+const HULL_FIGURE_FNS = new Set(['rotate', 'hull', 'label']);
 
 /** `hull(…)` in a value position, as the tuple of its corners
  *  (lib/hull-value.ts) — once its points no longer wait on a parameter;

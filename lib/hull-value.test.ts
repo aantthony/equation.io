@@ -170,3 +170,22 @@ describe(`${HULL_FN} as a call`, () => {
     expect(() => toGLSL(call(0, 0, many))).toThrow(/at most 16/);
   });
 });
+
+describe('what reading hulls as values leaves alone', () => {
+  const rows = (rs: string[]) => analyzePrepared(prepareDocument(rs), { time: 0, readouts: true }).rows;
+
+  it('keeps a restricted or labelled hull a figure, not its corners', () => {
+    for (const row of ['{a > 0: hull(P)}', 'label(hull(P), "S")']) {
+      const r = rows([...POINTS, 'a = 1', row]).at(-1)!;
+      expect(r.cls?.object.kind).not.toBe('list');
+    }
+  });
+
+  it('still asks for a bounded set when a condition bounds one side only', () => {
+    expect(rows(['max({y > 0, 0 < x < 1: x y})'])[0].error).toMatch(/bounded set/);
+  });
+
+  it('names a matrix with a number for a row, rather than failing inside', () => {
+    expect(rows(['s_0 = (1, 2)', 's_{n+1} = ((1, 2), 3) s_n'])[1].error).toMatch(/matrix is a tuple of rows/);
+  });
+});

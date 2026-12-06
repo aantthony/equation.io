@@ -71,7 +71,7 @@ export function callGLSL(name: string, args: readonly string[]): string {
   // (The position and the coordinate are numbers lowering wrote.)
   const n = (args.length - 2) / 2;
   if (n > HULL_GLSL_MAX)
-    throw new Error(`A hull of points that depend on x and y takes at most ${HULL_GLSL_MAX} of them (got ${n}).`);
+    throw new Error(`A hull in a row drawn over x and y takes at most ${HULL_GLSL_MAX} points (got ${n}).`);
   const points = Array.from({ length: n }, (_, k) => `vec2(${args[2 + 2 * k]}, ${args[3 + 2 * k]})`).join(', ');
   const hull = hullHelper(n, points);
   const wrap = `${hull}(vec2[${n}](${points}))`;
