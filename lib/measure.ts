@@ -754,10 +754,11 @@ function shellsAt(
   return { diverges: false, tail: Number.isNaN(tail) ? null : tail };
 }
 
-/** min or max over a bounded product of ranges: a dense grid, then a local
- *  refinement around the best point. */
 /** Samples of a range an extremum that follows something is taken over. */
 export const EXTREMUM_SAMPLES = 96;
+
+/** min or max over a bounded product of ranges: a dense grid, then a local
+ *  refinement around the best point. */
 
 function extremum(name: 'min' | 'max', value: Expr, coords: Coord[], host: MeasureHost): Expr {
   const what = `${name} over a continuous set`;
@@ -768,11 +769,13 @@ function extremum(name: 'min' | 'max', value: Expr, coords: Coord[], host: Measu
   // written out — an expression in what it follows, as a list's max is. So
   // F(z) = max(z q - f(q)) over q = interval(0, 2) is the Legendre transform
   // of f, a function of z, and y = F(x) its graph.
-  const open = coords.filter(c => isInf(c.lo, -1) || isInf(c.hi, 1));
-  const ranged = coords.filter(c => !open.includes(c));
+  // Only a coordinate no condition touches is followed: one bounded on a
+  // side (y > 0) is part of the set, so leaving it open is an unbounded set.
+  const open = coords.filter(c => isInf(c.lo, -1) && isInf(c.hi, 1));
+  const ranged = coords.filter(c => !isInf(c.lo, -1) && !isInf(c.hi, 1));
   const read = [value, ...ranged.flatMap(c => [c.lo, c.hi])].flatMap(e => [...freeVars(e)]);
   const followed = read.some(n => !ranged.some(c => c.name === n) && (n === 't' || host.bound(n)));
-  if ((followed || open.some(c => read.includes(c.name))) && ranged.length === 1) {
+  if ((followed || open.some(c => read.includes(c.name))) && ranged.length === 1 && open.length + 1 === coords.length) {
     const [c] = ranged;
     const width: Expr = { kind: 'bin', op: '-', a: c.hi, b: c.lo };
     const samples = Array.from({ length: EXTREMUM_SAMPLES + 1 }, (_, k) =>

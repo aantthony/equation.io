@@ -131,7 +131,12 @@ const zip = (a: TupleValue, b: TupleValue, f: (x: number, y: number) => number):
  *  against the tuple's first, as juxtaposition contracts everywhere else. So
  *  a matrix with a tuple of points is their combinations, a row at a time. */
 const apply = (a: TupleValue[], b: TupleValue[]): TupleValue => {
-  if (!flat(a)) return a.map(row => apply(row as TupleValue[], b));
+  if (!flat(a)) {
+    // Every row a tuple: a matrix. A number among tuples is no shape at all.
+    if (!a.every(row => Array.isArray(row)))
+      throw new Error('A matrix is a tuple of rows of one length, like ((1, 2), (3, 4)).');
+    return a.map(row => apply(row as TupleValue[], b));
+  }
   if (a.length !== b.length)
     throw new Error(`A matrix with ${a.length} columns takes a tuple of ${a.length}, not of ${b.length}.`);
   return a.map((x, j) => deep(b[j], y => x * y)).reduce((sum, term) => zip(sum, term, (x, y) => x + y));

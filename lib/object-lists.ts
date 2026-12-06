@@ -86,7 +86,7 @@ function pushTransforms(e: Expr, rowsOf: (arg: Expr) => readonly Expr[] | null):
 }
 
 /** Calls a row's figure stays a figure through (their first argument). */
-const FIGURE_PATH = new Set(['rotate', 'hull']);
+const FIGURE_PATH = new Set(['rotate', 'hull', 'label']);
 
 /** Whether `e` reads a hull as a value: `figure` is whether e itself sits
  *  where a row's figure does (the row, or a transform of it). */
@@ -95,6 +95,12 @@ const holdsHullValue = (e: Expr, figure: boolean): boolean => {
     if (e.name === HULL_TUPLE || (e.name === 'hull' && !figure)) return true;
     return e.args.some((a, k) => holdsHullValue(a, figure && k === 0 && FIGURE_PATH.has(e.name)));
   }
+  // A restricted row's values are its figure too: {a > 0: hull(P)}.
+  if (e.kind === 'piecewise')
+    return (
+      e.cases.some(c => holdsHullValue(c.cond, false) || holdsHullValue(c.value, figure)) ||
+      (!!e.otherwise && holdsHullValue(e.otherwise, figure))
+    );
   return childrenOf(e).some(c => holdsHullValue(c, figure && (e.kind === 'neg' || e.kind === 'bin')));
 };
 
