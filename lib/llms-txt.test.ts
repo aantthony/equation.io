@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { analyzeRows } from './analysis.ts';
 import { FUNCTIONS } from './expr.ts';
+import { analysisText, answerCheck, answerHolds } from './worksheet.ts';
 
 const llms = readFileSync(new URL('../web/public/llms.txt', import.meta.url), 'utf8');
 
@@ -179,5 +180,19 @@ describe('llms.txt', () => {
     expect(analyzeRows(['u(x, y) = x^2 + y^2']).rows[0].error).toMatch(/^u\(x, y\) reads as u times \(x, y\)/);
     const ok = analyzeRows(['f(x, y) = x^2 + y^2', 'z = f(x, y)']);
     expect(ok.rows.map(r => r.error)).toEqual([undefined, undefined]);
+  });
+
+  it('gives a worksheet example that analyses cleanly and grades its own questions', () => {
+    const block = llms.split('A small lesson:\n\n')[1].split('\n\n')[0];
+    const rows = block.split('\n').map(r => r.trim());
+    const analysis = analyzeRows(rows.map(analysisText));
+    expect(analysis.rows.filter(r => r.error).map(r => r.text)).toEqual([]);
+    const holds = (answer: string, expr: string) => {
+      const probe = analyzeRows([...rows.map(analysisText), answerCheck(answer, expr)]);
+      return answerHolds(probe.rows.at(-1)!.info);
+    };
+    expect(holds('2x - 2', 'd/dx f(x)')).toBe(true);
+    expect(holds('2x', 'd/dx f(x)')).toBe(false);
+    expect(holds('0', 'd/dx f(1)')).toBe(true);
   });
 });

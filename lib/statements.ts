@@ -69,6 +69,23 @@ export function splitStatements(text: string): string[] {
 }
 
 /**
+ * Rows that are text in a worksheet (lib/worksheet.ts) and draw nothing in
+ * the graph view: `"prose"` (a text value, so a `;` inside it stays in the
+ * row), `> a message to an AI`, and `? expr` / `? expr ∈ [choices]`, a
+ * question the worksheet grades. Each is an error in a plain graph row, so
+ * giving them a meaning changes no existing link.
+ */
+export type WorksheetText = 'prose' | 'prompt' | 'question';
+
+export function worksheetText(text: string): WorksheetText | null {
+  const t = text.trim();
+  if (/^"[^"]*"$/.test(t)) return 'prose';
+  if (t.startsWith('>') && !t.startsWith('>=')) return 'prompt';
+  if (t.startsWith('?')) return 'question';
+  return null;
+}
+
+/**
  * Where a row's trailing `# note` starts (`y = x^2 # parabola`), or -1. The
  * note is prose, not math: analysis reads only the text before it, and the
  * editor sets it under the row in a smaller face. A row that STARTS with `#`
@@ -77,7 +94,7 @@ export function splitStatements(text: string): string[] {
  * the same quote scan as splitStatements.
  */
 export function noteStart(text: string): number {
-  if (text.trimStart().startsWith('#')) return -1;
+  if (text.trimStart().startsWith('#') || worksheetText(text) === 'prompt') return -1;
   let quote = '';
   for (let k = 0; k < text.length; k++) {
     const c = text[k];

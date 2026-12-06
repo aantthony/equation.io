@@ -8,6 +8,8 @@
  * worksheet's link uses the graph's payload unchanged (lib/link.ts).
  */
 import { analyzeRows, type Analysis } from '../../lib/analysis.ts';
+import type { Env } from '../../lib/env.ts';
+import { highlightSpans } from '../../lib/highlight.ts';
 import { decodePayload, encodePayload } from '../../lib/link.ts';
 import { assignColors, DARK_PALETTE, LIGHT_PALETTE, takesColor } from '../../lib/palette.ts';
 import { sliderForm, writeSlider, type SliderForm } from '../../lib/slider.ts';
@@ -38,6 +40,30 @@ const READOUT_ONLY = new Set(['value', 'tuple', 'note']);
 
 /** What the reader has answered: a choice clicked, or an expression typed. */
 const answers = new Map<number, string>();
+/** The definitions the last analysis built, which colour names. */
+let env: Env | null = null;
+
+/** Colour a math cell: a mirror of its text, painted span by span, under the transparent input. */
+function paintField(input: HTMLInputElement): void {
+  const mirror = input.previousElementSibling as HTMLElement;
+  const text = input.value;
+  const parts: Node[] = [];
+  let at = 0;
+  let spans: ReturnType<typeof highlightSpans> = [];
+  try {
+    if (env) spans = highlightSpans(text, env);
+  } catch {
+    // colour is never worth an exception
+  }
+  for (const s of spans) {
+    if (s.start > at) parts.push(document.createTextNode(text.slice(at, s.start)));
+    parts.push(el('span', `syn-${s.cls}`, text.slice(s.start, s.end)));
+    at = s.end;
+  }
+  parts.push(document.createTextNode(text.slice(at)));
+  mirror.firstElementChild!.replaceChildren(...parts);
+  (mirror.firstElementChild as HTMLElement).style.transform = `translateX(${-input.scrollLeft}px)`;
+}
 
 interface Evaluated {
   analysis: Analysis | null;
@@ -163,7 +189,7 @@ function figureSrc(payload: string): string {
 
 function sync(): void {
   const payload = encodePayload(rows);
-  history.replaceState(null, '', `#${payload}`);
+  if (location.pathname !== `/w/${payload}` || location.hash) history.replaceState(null, '', `/w/${payload}`);
   for (const a of examplesNav.querySelectorAll('a')) {
     a.classList.toggle('on', a.dataset.payload === payload);
   }
@@ -246,7 +272,12 @@ function build(cells: SheetCell[]): void {
     const wrap = el('div', 'cell');
     wrap.dataset.row = String(row);
     const gutter = el('span', 'gutter');
+    const field = el('div', 'field');
+    const mirror = el('div', 'hl');
+    mirror.setAttribute('aria-hidden', 'true');
+    mirror.append(el('span'));
     const input = el('input', 'src');
+    field.append(mirror, input);
     input.value = rows[row];
     input.spellcheck = false;
     input.autocomplete = 'off';
@@ -257,9 +288,11 @@ function build(cells: SheetCell[]): void {
       render();
     });
     input.addEventListener('keydown', e => onRowKey(e, row, input));
+    input.addEventListener('scroll', () => paintField(input));
+    input.addEventListener('keyup', () => paintField(input));
     const out = el('div', 'out');
     out.append(el('span', 'ctl'), el('span', 'res'));
-    wrap.append(gutter, input, out);
+    wrap.append(gutter, field, out);
     sheet.append(wrap);
   }
   const add = el('button', 'add', '+ Add a row');
@@ -275,6 +308,8 @@ function build(cells: SheetCell[]): void {
 
 function update(cells: SheetCell[], evaluated: Evaluated): void {
   const { analysis } = evaluated;
+  if (analysis) env = analysis.defs;
+  for (const input of sheet.querySelectorAll<HTMLInputElement>('input.src')) paintField(input);
   let figureNumber = 0;
   const drawnIn = new Map<number, number>();
   const colors = new Map<number, string>();
@@ -458,13 +493,20 @@ function onRowKey(e: KeyboardEvent, row: number, input: HTMLInputElement): void 
   }
 }
 
-function load(): void {
+/** The worksheet the URL names: the /w/ path, or a #fragment (an example's id, or rows), which wins. */
+function urlPayload(): string {
   const hash = location.hash.slice(1);
-  const example = SHEET_EXAMPLES.find(x => x.id === hash);
+  if (hash) return hash;
+  return location.pathname.startsWith('/w/') ? location.pathname.slice('/w/'.length) : '';
+}
+
+function load(): void {
+  const payload = urlPayload();
+  const example = SHEET_EXAMPLES.find(x => x.id === payload);
   if (example) rows = [...example.rows];
-  else if (hash) {
+  else if (payload) {
     try {
-      rows = decodePayload(hash);
+      rows = decodePayload(payload);
     } catch {
       rows = [...SHEET_EXAMPLES[0].rows];
     }
@@ -476,7 +518,13 @@ function load(): void {
 for (const ex of SHEET_EXAMPLES) {
   const a = el('a', undefined, ex.title);
   a.dataset.payload = encodePayload(ex.rows);
-  a.href = `#${ex.id}`;
+  a.href = `/w/${a.dataset.payload}`;
+  a.addEventListener('click', e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    history.pushState(null, '', a.href);
+    load();
+  });
   examplesNav.append(a);
 }
 copyLink.addEventListener('click', async () => {
@@ -488,7 +536,9 @@ copyLink.addEventListener('click', async () => {
   }
   setTimeout(() => (copyLink.textContent = 'Copy link'), 1500);
 });
-addEventListener('hashchange', () => {
-  if (location.hash.slice(1) !== encodePayload(rows)) load();
-});
+const onUrl = () => {
+  if (urlPayload() !== encodePayload(rows)) load();
+};
+addEventListener('hashchange', onUrl);
+addEventListener('popstate', onUrl);
 load();

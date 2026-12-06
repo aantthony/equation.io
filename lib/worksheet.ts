@@ -24,6 +24,8 @@
  * is written in, and to any other section whose rows mention it.
  */
 
+import { worksheetText } from './statements.ts';
+
 /** What the layout needs to know about each row, from the analysis. */
 export interface SheetRowFacts {
   /** The row draws something (a curve, a shaded integral, a point, …). */
@@ -76,9 +78,10 @@ export function textCell(text: string, row: number): Exclude<SheetCell, { kind: 
   const t = text.trim();
   const heading = /^(#+)\s+(.*)$/.exec(t) ?? /^(#+)()$/.exec(t);
   if (heading) return { kind: 'heading', row, text: heading[2], level: heading[1].length };
-  if (t.startsWith('"')) return { kind: 'prose', row, text: t.replace(/^"/, '').replace(/"$/, '') };
-  if (t.startsWith('>')) return { kind: 'prompt', row, text: t.slice(1).trim() };
-  if (t.startsWith('?')) {
+  const kind = worksheetText(t);
+  if (kind === 'prose') return { kind: 'prose', row, text: t.slice(1, -1) };
+  if (kind === 'prompt') return { kind: 'prompt', row, text: t.slice(1).trim() };
+  if (kind === 'question') {
     const body = t.slice(1).trim();
     const choice = /^(.*?)\s*(?:∈|\bin\b)\s*\[(.*)\]$/.exec(body);
     return choice
@@ -89,13 +92,12 @@ export function textCell(text: string, row: number): Exclude<SheetCell, { kind: 
 }
 
 /**
- * What the engine reads for a row: math as written, a question's expression,
- * and an empty comment for the rows that are only text.
+ * What the worksheet asks the engine to evaluate for a row: a question's
+ * expression (so its value is known), and every other row as written.
  */
 export function analysisText(text: string): string {
   const cell = textCell(text, 0);
-  if (!cell || cell.kind === 'heading') return text;
-  return cell.kind === 'question' ? cell.expr : '#';
+  return cell?.kind === 'question' ? cell.expr : text;
 }
 
 /** The row that checks an answer: true when the engine finds the two equal (`Always true`, `True now` with sliders, `Holds everywhere`). */

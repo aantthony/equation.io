@@ -3,7 +3,7 @@
  * each takes, for the app (web/main.ts, web/theme.ts).
  */
 import type { CpuPlan } from './compiler.ts';
-import { noteColor } from './statements.ts';
+import { noteColor, worksheetText } from './statements.ts';
 
 type RGB = [number, number, number];
 
@@ -46,6 +46,8 @@ export interface ColorRow {
  */
 export function takesColor(row: ColorRow): boolean {
   if (!row.text.trim() || row.comment || (row.def && !row.point) || row.view || noteColor(row.text)) return false;
+  // Worksheet prose, prompts and questions draw nothing.
+  if (worksheetText(row.text)) return false;
   const plan = row.cpu;
   return !(plan?.type === 'note' || (plan?.type === 'value' && !plan.shade));
 }

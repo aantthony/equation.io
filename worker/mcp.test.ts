@@ -202,6 +202,7 @@ describe('mcp endpoint', () => {
     expect(out.valid).toBe(true);
     expect(out.url).toMatch(/^https:\/\/equation\.io\/#/);
     expect(out.share_url).toMatch(/^https:\/\/equation\.io\/g\//);
+    expect(out.worksheet_url).toBe(out.share_url.replace('/g/', '/w/'));
     // Chat-app linkifiers cut URLs at bare parens; the codec must escape them.
     expect(out.share_url).not.toMatch(/[()!'*]/);
     expect(out.url).not.toMatch(/[()!'*]/);
@@ -512,7 +513,7 @@ describe('mcp endpoint', () => {
       name: 'encode_graph_url',
       arguments: { equations: ['a = 2', 'y = sin(a x)/a'] },
     });
-    for (const key of ['url', 'share_url'] as const) {
+    for (const key of ['url', 'share_url', 'worksheet_url'] as const) {
       const { body } = await rpc('tools/call', {
         name: 'decode_graph_url',
         arguments: { url: created.result.structuredContent[key] },

@@ -1638,6 +1638,43 @@ panel under the pointer.
   panel's Cartesian grid (so `grid(x, y)` is how to define r and theta for
   later rows without drawing them).
 
+## Worksheets (/w/)
+
+The same payload under `/w/` opens as a worksheet: a page read top to bottom,
+like a notebook, instead of a graph with a list beside it. Use it for a
+lesson, a worked example or a quiz; use `/g/` when the picture is the point.
+The MCP tools return both (`share_url` and `worksheet_url`).
+
+    https://equation.io/w/<row>;<row>;...
+
+Every row is an ordinary row, so the same link also opens as a graph. Rows
+that start with a marker are text, and the graph view ignores them:
+
+- `# Title`, `## Section`: headings. The first heading titles the link card.
+- `"Any text, even with = and ;"`: a paragraph (one row in double quotes).
+- `> question`: something the reader asked the AI. Your answer is ordinary
+  paragraph and math rows below it.
+- `? rank(A) ∈ [0, 1, 2]`: a multiple-choice question; the reader picks one.
+  `? d/dx f(x)` without choices asks for a typed answer. equation.io grades
+  it: an answer is right when `answer = expression` holds, so `2x` and `x*2`
+  both count. Put the expression, never the answer, in the row.
+- `---`: starts a new figure. Each figure draws the drawing rows of its
+  section (curves, points, `view(…)`), with every definition above it.
+- Any other row is live math: definitions show their value (a number, a
+  vector, a matrix), and sliders appear under their row.
+
+A small lesson:
+
+    # Tangent lines
+    "The derivative of f at a is the slope of the tangent there."
+    f(x) = x^2 - 2x
+    a = 3
+    y = f(x)
+    y = f(a) + d/dx f(a) (x - a)
+    view(x = -2..5, y = -2..8)
+    ? d/dx f(x)
+    ? d/dx f(1) ∈ [-1, 0, 2]
+
 ## Guidance for assistants
 
 - To show a user a graph, emit a single https://equation.io/g/... link built

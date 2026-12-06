@@ -64,6 +64,10 @@ const ENCODE_RESULT: ObjectSchema & { properties: Record<string, JsonSchema> } =
     valid: { type: 'boolean' },
     url: { type: 'string', description: 'Graph URL using a #-fragment.' },
     share_url: { type: 'string', description: 'Shareable /g/ graph URL.' },
+    worksheet_url: {
+      type: 'string',
+      description: 'The same rows as a /w/ worksheet: a page read top to bottom, with figures.',
+    },
     preview: { type: 'string', description: 'Static preview availability and limitations.' },
     preview_omits: {
       type: 'array',
@@ -127,7 +131,7 @@ const ENCODE_TOOL: McpTool = {
 
 Rows can be: equations and inequalities in x,y (curves, regions; z makes it 3D), bare expressions in x, y (scalar fields — a curve is written y = f(x); complex plots via w), points (rows report "draggable"), parametric tuples in u,v — and definitions: "a = 2" (a draggable slider), "f(x) = x^3 - a x", coordinate fields like "r = sqrt(x^2+y^2)" for polar. t animates. Also derivatives d/dx, integrals int[a..b] f dx, sums sum[n=1..N], domain()/conformal()/iter() for complex plots, rgb()/hsl()/oklch() color fields, y' = … slope fields, random variables "X ~ Normal(m, s)"/"P(0<X<2)"/"E(X^2)", and "view(x = -5..5, y = -2..2)"/"camera(theta, phi)" framing rows. That is a menu, not the syntax: before your first non-trivial graph, read the "syntax" MCP resource (also at https://equation.io/llms.txt).
 
-The result returns text and structured data only. "rows" gives each equation's validation result: status "ok" with its kind, or "error" with the parser message. The link is usable only once every row is "ok". Give users the share_url (it unfurls to a link card in chat apps); url is the equivalent #-fragment form. No image is attached to the tool response.`,
+The result returns text and structured data only. "rows" gives each equation's validation result: status "ok" with its kind, or "error" with the parser message. The link is usable only once every row is "ok". Give users the share_url (it unfurls to a link card in chat apps); url is the equivalent #-fragment form. For a lesson or worked example (headings, prose, matrices, questions the reader answers), give worksheet_url instead: see "Worksheets" in the syntax resource. No image is attached to the tool response.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -155,7 +159,7 @@ const DECODE_TOOL: McpTool = {
     idempotentHint: true,
   },
   description:
-    'Decode an equation.io link (either the #-fragment form or the /g/ share form) into its list of equation rows, so you can edit them and build a new link with encode_graph_url. The rows use the equation.io syntax documented in the "syntax" MCP resource (also at https://equation.io/llms.txt).',
+    'Decode an equation.io link (the #-fragment form, the /g/ share form, or a /w/ worksheet) into its list of equation rows, so you can edit them and build a new link with encode_graph_url. The rows use the equation.io syntax documented in the "syntax" MCP resource (also at https://equation.io/llms.txt).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -303,6 +307,7 @@ async function encodeGraphUrl(origin: string, args: Record<string, unknown>) {
       valid: rows.every(row => row.status === 'ok'),
       url: `${origin}/#${payload}`,
       share_url: `${origin}/g/${payload}`,
+      worksheet_url: `${origin}/w/${payload}`,
       rows,
     },
     /** What the rows draw, for usage counts (worker/mcp-usage.ts). */
@@ -318,8 +323,10 @@ function decodeGraphUrl(args: Record<string, unknown>) {
   } catch {
     throw new ToolError('bad-url', `Not a URL: ${args.url}`);
   }
-  const payload = url.hash.length > 1 ? url.hash.slice(1) : url.pathname.startsWith('/g/') ? url.pathname.slice(3) : '';
-  if (!payload) throw new ToolError('no-equations', 'No equations found in that URL (expected /#... or /g/... form).');
+  const path = /^\/[gw]\//.test(url.pathname) ? url.pathname.slice(3) : '';
+  const payload = url.hash.length > 1 ? url.hash.slice(1) : path;
+  if (!payload)
+    throw new ToolError('no-equations', 'No equations found in that URL (expected /#..., /g/... or /w/... form).');
   try {
     return { equations: decodePayload(payload) };
   } catch (e) {

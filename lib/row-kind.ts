@@ -10,6 +10,7 @@ import { flatName, flatOfNode } from './pga.ts';
 
 export interface KindSource {
   comment?: boolean;
+  worksheet?: 'prose' | 'prompt' | 'question';
   def?: Definition;
   view?: ViewSpec;
   dist?: 'density' | 'pmf' | 'probability' | 'expectation';
@@ -18,6 +19,13 @@ export interface KindSource {
   cls?: Classified;
   cpu?: CpuPlan;
 }
+
+/** Worksheet text rows draw nothing in the graph view. */
+const WORKSHEET_KINDS = {
+  prose: 'prose (worksheet text)',
+  prompt: 'prompt (a message to an AI in a worksheet)',
+  question: 'question (graded in a worksheet)',
+} as const;
 
 /** Probability rows classify as plain curves and regions; these say what they are. */
 const DIST_KINDS = {
@@ -40,6 +48,7 @@ export interface KindNames {
 
 export function rowKind(row: KindSource, names: KindNames): string | undefined {
   if (row.comment) return 'comment (group heading)';
+  if (row.worksheet) return WORKSHEET_KINDS[row.worksheet];
   if (row.def) return `definition (${row.def.kind === 'const' ? constKind(row.def.name, names) : row.def.kind})`;
   if (row.view?.kind === 'split') return 'panel divider (the rows below it draw in a panel of their own)';
   if (row.view?.kind === 'grid') return "grid (what draws behind its panel's plots)";

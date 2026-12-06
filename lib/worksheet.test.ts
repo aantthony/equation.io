@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { analyzeRows } from './analysis.ts';
+import { takesColor } from './palette.ts';
 import {
   analysisText,
   answerHolds,
@@ -17,7 +19,7 @@ const none: SheetRowFacts = { draws: false, definition: false };
 
 describe('worksheet layout', () => {
   it('turns comments into prose and places a figure after the last drawing row', () => {
-    const texts = ['## Tangents', '"A cubic"', 'f(x) = x^3', 'f(2)', 'y = f(x)', 'y = 12x - 16', '"done'];
+    const texts = ['## Tangents', '"A cubic"', 'f(x) = x^3', 'f(2)', 'y = f(x)', 'y = 12x - 16', '"done"'];
     const facts = [none, none, def, value, draws, draws, none];
     expect(sheetLayout(texts, facts)).toEqual([
       { kind: 'heading', row: 0, text: 'Tangents', level: 2 },
@@ -112,8 +114,8 @@ describe('row markers', () => {
   });
 
   it('hands the engine only the math', () => {
-    expect(analysisText('"prose"')).toBe('#');
-    expect(analysisText('> hi')).toBe('#');
+    expect(analysisText('"prose"')).toBe('"prose"');
+    expect(analysisText('> hi')).toBe('> hi');
     expect(analysisText('? max(L) in [1, 2]')).toBe('max(L)');
     expect(analysisText('det(M)')).toBe('det(M)');
   });
@@ -125,5 +127,23 @@ describe('row markers', () => {
     expect(answerHolds('Never true (2 ≠ 1)')).toBe(false);
     expect(answerHolds('False now (2 ≠ 0)')).toBe(false);
     expect(answerHolds(undefined)).toBe(false);
+  });
+});
+
+describe('worksheet rows in the graph view', () => {
+  it('draw nothing and are not errors', () => {
+    const rows = analyzeRows(['"A note; with a semicolon"', '> what is rank?', '? rank(A) ∈ [0, 1, 2]', 'x >= 2']).rows;
+    expect(rows.map(r => [r.worksheet, r.error, r.cls?.object.kind])).toEqual([
+      ['prose', undefined, undefined],
+      ['prompt', undefined, undefined],
+      ['question', undefined, undefined],
+      [undefined, undefined, 'region'],
+    ]);
+  });
+});
+
+describe('row colours', () => {
+  it('skips worksheet text rows', () => {
+    expect(['"prose"', '> ask', '? rank(A)'].map(text => takesColor({ text }))).toEqual([false, false, false]);
   });
 });

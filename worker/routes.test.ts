@@ -1,8 +1,8 @@
-/** End-to-end route behaviour for /g/. */
+/** End-to-end route behaviour for /g/ and /w/. */
 import { describe, expect, it } from 'vitest';
-import { APP_CSP, GRAPH_CSP } from '../lib/csp.ts';
+import { APP_CSP, GRAPH_CSP, WORKSHEET_CSP } from '../lib/csp.ts';
 import { decodePayload, encodePayload } from '../lib/link.ts';
-import worker, { shareMeta } from './index.ts';
+import worker, { shareMeta, worksheetMeta } from './index.ts';
 
 const APP = '<!doctype html><html><head><title>Equation.io</title></head><body></body></html>';
 function html(body: string): Response {
@@ -74,6 +74,53 @@ describe('frameable graph links', () => {
     const res = await get('/g/' + encodePayload(['y = x^2']));
     expect(res.headers.get('content-security-policy')).toBe(GRAPH_CSP);
     expect(await res.text()).toContain('og:title');
+  });
+});
+
+describe('worksheet links', () => {
+  const sheet = ['# Eigenvalues', '"A matrix stretches space."', 'A = [[2, 1], [1, 2]]', '? det(A) ∈ [1, 3]'];
+  const fetched: string[] = [];
+  const sheetEnv = {
+    ASSETS: {
+      fetch: async (req: Request) => {
+        fetched.push(new URL(req.url).pathname);
+        return html(APP);
+      },
+    },
+  } as unknown as Env;
+  const getSheet = (path: string) => worker.fetch(new Request('https://equation.io' + path), sheetEnv);
+
+  it.each(['/w', '/w/', '/w/%E0%A4%A'])('serves the worksheet page at %s', async path => {
+    fetched.length = 0;
+    const res = await getSheet(path);
+    expect(res.status).toBe(200);
+    expect(fetched).toEqual(['/worksheet/']);
+    expect(res.headers.get('content-security-policy')).toBe(WORKSHEET_CSP);
+  });
+
+  it('sends the page’s own path to /w/', async () => {
+    const res = await getSheet('/worksheet/');
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('https://equation.io/w/');
+  });
+
+  it('titles a worksheet by its first heading and describes it by its first paragraph', () => {
+    const { title, meta } = worksheetMeta(sheet, 'p', 'https://equation.io');
+    expect(title).toBe('Eigenvalues — equation.io worksheet');
+    const m = Object.fromEntries(meta);
+    expect(m['og:description']).toBe('A matrix stretches space.');
+    expect(m['og:url']).toBe('https://equation.io/w/p');
+  });
+
+  it('falls back to the first row when there is no heading', () => {
+    expect(worksheetMeta(['y = x^2'], 'p', 'https://equation.io').title).toBe('y = x^2 — equation.io worksheet');
+  });
+
+  const hasRewriter = typeof HTMLRewriter !== 'undefined';
+  (hasRewriter ? it : it.skip)('adds the title to the page', async () => {
+    const res = await getSheet('/w/' + encodePayload(sheet));
+    expect(res.headers.get('content-security-policy')).toBe(WORKSHEET_CSP);
+    expect(await res.text()).toContain('Eigenvalues — equation.io worksheet');
   });
 });
 

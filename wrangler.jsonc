@@ -6,7 +6,7 @@
   "assets": {
     "binding": "ASSETS",
     // A path with no file gets 404.html and a 404, never the app: the app is
-    // served only at / and, by the Worker, at /g/*. A missing hashed bundle
+    // served only at / and, by the Worker, at /g/*; the worksheet only at /w/*. A missing hashed bundle
     // 404s too, instead of answering a script request with HTML.
     "not_found_handling": "404-page",
     // EVERY path worker/index.ts handles has to be listed here. Anything not
@@ -22,7 +22,12 @@
       "/api/*",
       "/mcp",
       "/mcp/server-card",
-      "/g/*"
+      "/g/*",
+      "/w",
+      "/w/*",
+      "/worksheet",
+      "/worksheet/",
+      "/worksheet/index.html"
     ]
   },
   "observability": {

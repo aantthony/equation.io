@@ -36,7 +36,15 @@ describe('wrangler run_worker_first covers the worker routes', () => {
   });
 
   // One representative path per branch of the handler's dispatch.
-  it.each([['/mcp'], ['/mcp/server-card'], ['/api/health'], ['/g/y%20%3D%20x']])('%s reaches the worker', path => {
+  it.each([
+    ['/mcp'],
+    ['/mcp/server-card'],
+    ['/api/health'],
+    ['/g/y%20%3D%20x'],
+    ['/w'],
+    ['/w/y%20%3D%20x'],
+    ['/worksheet/'],
+  ])('%s reaches the worker', path => {
     expect(covered(path), `${path} would be served by the asset server, not the worker`).toBe(true);
   });
 

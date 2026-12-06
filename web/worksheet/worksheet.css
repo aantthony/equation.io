@@ -1,4 +1,4 @@
-/* Worksheet prototype. A notebook page: prose in a readable column, math
+/* Worksheet. A notebook page: prose in a readable column, math
    rows in mono with their readouts beneath, figures full column width. */
 @import '../math-glyphs.css';
 @import '@fontsource-variable/archivo/wdth.css';
@@ -22,6 +22,12 @@
   --error: #c0392b;
   --error-soft: rgba(192, 57, 43, 0.07);
   --value: #23314a;
+  --syn-base: #555;
+  --syn-num: #8a5a2e;
+  --syn-str: #6b6540;
+  --syn-fn: #3d6390;
+  --syn-name: #111;
+  --syn-unbound: #9a9a9a;
 }
 
 :root[data-theme='dark'] {
@@ -38,6 +44,12 @@
   --error: #f0797d;
   --error-soft: rgba(240, 121, 125, 0.1);
   --value: #d5dcea;
+  --syn-base: #aeb4be;
+  --syn-num: #cfae88;
+  --syn-str: #bdb48c;
+  --syn-fn: #9db6d8;
+  --syn-name: #f4f5f7;
+  --syn-unbound: #767c88;
 }
 
 body {
@@ -194,14 +206,69 @@ code,
   border-radius: 50%;
 }
 
-.src {
-  width: 100%;
-  font-size: 15px;
-  padding: 7px 10px;
-  border: 1px solid var(--line);
+.field {
+  position: relative;
+  min-width: 0;
   border-radius: 6px;
   background: var(--paper);
-  color: var(--ink);
+}
+
+/* Syntax colour: the text is painted by a mirror under a transparent input,
+   whose caret and selection stay native. Box and font must match exactly. */
+.src,
+.hl {
+  font-size: 15px;
+  line-height: 20px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.src {
+  position: relative;
+  width: 100%;
+  border-color: var(--line);
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+}
+
+.src::selection {
+  color: transparent;
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.hl {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+  color: var(--syn-base);
+  font-family: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace;
+  font-variant-ligatures: none;
+}
+
+.hl > span {
+  display: inline-block;
+}
+
+.syn-num,
+.syn-const {
+  color: var(--syn-num);
+}
+.syn-str {
+  color: var(--syn-str);
+}
+.syn-fn {
+  color: var(--syn-fn);
+}
+.syn-coord,
+.syn-name {
+  color: var(--syn-name);
+}
+.syn-unbound {
+  color: var(--syn-unbound);
 }
 
 .src:focus {

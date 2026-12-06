@@ -9,3 +9,6 @@ const BASE =
 export const APP_CSP = `${BASE}; frame-ancestors 'none'`;
 
 export const GRAPH_CSP = `${BASE}; frame-ancestors *`;
+
+/** Worksheets (/w/) draw their figures in frames of the app itself, so they may frame the site. */
+export const WORKSHEET_CSP = `${BASE}; frame-src 'self'; frame-ancestors *`;

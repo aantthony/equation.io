@@ -69,7 +69,7 @@ import { type SeqScan, classifySeqRec, scanSequences, sequenceResolver } from '.
 import { classifyAutomatonRow, exactCases } from './automaton.ts';
 import { graphObject, wholeCall } from './graph.ts';
 import { buildStateSystem, initialState } from './state.ts';
-import { stripNote } from './statements.ts';
+import { stripNote, worksheetText, type WorksheetText } from './statements.ts';
 import { overParams, planarField } from './grid.ts';
 import { type ViewSpec, parseViewRow } from './view.ts';
 import { MAX_PANELS, gridCoordinateProblem, isDividerRow } from './panels.ts';
@@ -88,7 +88,7 @@ export interface RowSource {
 /** Lexical candidates preserve source identity; document binding settles them. */
 export interface StatementScan {
   source: RowSource;
-  kind: 'blank' | 'comment' | 'viewport' | 'sequence' | 'distribution' | 'definition' | 'expression';
+  kind: 'blank' | 'comment' | 'text' | 'viewport' | 'sequence' | 'distribution' | 'definition' | 'expression';
 }
 
 export interface RowInfo extends RowSource {
@@ -103,6 +103,8 @@ export interface RowInfo extends RowSource {
   gpu?: GpuPlan;
   /** Set for `# label` comment rows (group headings in the app; not plotted). */
   comment?: boolean;
+  /** Set for worksheet text rows (`"prose"`, `> prompt`, `? question`): not plotted. */
+  worksheet?: WorksheetText;
   /** Set for probability rows: `X ~ …` plots a density, `P(…)` a shaded
    *  area, `E(…)` a mean marker. */
   dist?: 'density' | 'pmf' | 'probability' | 'expectation';
@@ -206,22 +208,26 @@ export function prepareDocument(
       ? 'blank'
       : source.text.startsWith('#')
         ? 'comment'
-        : isViewportText(source.text)
-          ? 'viewport'
-          : seqScans[i]
-            ? 'sequence'
-            : source.text.includes('~')
-              ? 'distribution'
-              : scanDefinition(source.text)
-                ? 'definition'
-                : 'expression',
+        : worksheetText(source.text)
+          ? 'text'
+          : isViewportText(source.text)
+            ? 'viewport'
+            : seqScans[i]
+              ? 'sequence'
+              : source.text.includes('~')
+                ? 'distribution'
+                : scanDefinition(source.text)
+                  ? 'definition'
+                  : 'expression',
   }));
 
   // Random-variable rows (`X ~ …`, and `Y = X^2` referencing one) resolve
   // outside the definition system — mirror of web/main.ts recompileAll.
   const regressions = scanRegressions(texts);
   const rvScan = scanRandomRows(
-    texts.map((text, i) => (regressions.has(i) || !text || text.startsWith('#') || seqScans[i] ? null : text)),
+    texts.map((text, i) =>
+      regressions.has(i) || !text || text.startsWith('#') || worksheetText(text) || seqScans[i] ? null : text,
+    ),
   );
   const rvRowIdx = new Set([...rvScan.base.keys(), ...rvScan.derived.keys()]);
 
@@ -235,6 +241,11 @@ export function prepareDocument(
     // `# label` rows are comments (collapsible group headings in the app).
     if (row.text.startsWith('#')) {
       row.comment = true;
+      continue;
+    }
+    const text = worksheetText(row.text);
+    if (text) {
+      row.worksheet = text;
       continue;
     }
     if (rvRowIdx.has(i)) continue;
@@ -894,7 +905,7 @@ function analyzeDocument(document: PreparedDocument, context: AnalysisContext): 
   {
     let at = 0;
     for (const row of rows) {
-      if (!row.text || row.def || row.comment) continue;
+      if (!row.text || row.def || row.comment || row.worksheet) continue;
       if (isDividerRow(row.text)) at++;
       else if (/^\s*(view|on)\s*\(/.exec(row.text) && !fnNames.has(/^\s*(\w+)/.exec(row.text)![1]))
         try {
@@ -942,7 +953,7 @@ function analyzeDocument(document: PreparedDocument, context: AnalysisContext): 
         row.cls = classify(expr, constNames);
       }
     }
-    if (row.def || row.comment || row.error || row.cls || !row.text) continue;
+    if (row.def || row.comment || row.worksheet || row.error || row.cls || !row.text) continue;
     try {
       const badRow = badTableRow(row.text);
       if (badRow) throw new Error(badRow);
