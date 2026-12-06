@@ -344,53 +344,57 @@ code,
   }
 }
 
-/* Mock: chat turns and quiz cells */
+/* Prompts to the AI, and questions the engine grades */
 .chat {
   display: grid;
   gap: 2px;
-  margin: 14px 0;
-  max-width: 620px;
+  margin: 18px 0 8px auto;
+  max-width: 560px;
   padding: 10px 14px;
   border-radius: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line-2);
 }
 .chat .who {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
 }
-.chat .said {
+.chat .prompt {
   margin: 0;
 }
-.chat.ai {
-  background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+.chat .prompt:focus {
+  outline: none;
 }
-.chat.me {
-  margin-left: auto;
-  background: var(--paper);
-  border: 1px solid var(--line-2);
-}
-.quiz .src {
-  display: none;
-}
-.quiz .gutter::before {
-  content: '?';
-  font-weight: 700;
-  color: var(--accent);
-}
-.quiz .out {
-  padding: 0;
+h2.heading {
+  font-size: 24px;
 }
 .qbox {
-  width: 100%;
+  margin: 8px 0 12px 26px;
   border: 1px solid var(--line-2);
   border-radius: 10px;
   background: var(--paper);
   padding: 12px 14px;
 }
-.qq {
-  margin: 0 0 10px;
-  font-weight: 600;
+.qhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.qmark {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 13px;
+}
+.qexpr {
+  font-size: 15px;
 }
 .opts {
   display: flex;
@@ -409,7 +413,8 @@ code,
   color: var(--ink);
   cursor: pointer;
 }
-.opt.right {
+.opt.right,
+.answer.right {
   border-color: #2f8a46;
   background: rgba(47, 138, 70, 0.12);
   color: #2f8a46;
@@ -419,8 +424,26 @@ code,
   background: var(--error-soft);
   color: var(--error);
 }
+.answer {
+  width: min(360px, 100%);
+  font:
+    15px 'JetBrains Mono Variable',
+    monospace;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  color: var(--ink);
+}
+.answer:focus {
+  outline: none;
+  border-color: var(--accent);
+}
 .verdict {
   margin: 10px 0 0;
   font-size: 14px;
   color: var(--muted);
+}
+.verdict:empty {
+  display: none;
 }

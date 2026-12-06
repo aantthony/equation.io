@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { figureRows, readoutMatrix, sections, sheetLayout, type SheetRowFacts } from './worksheet.ts';
+import {
+  analysisText,
+  answerHolds,
+  figureRows,
+  readoutMatrix,
+  sections,
+  sheetLayout,
+  textCell,
+  type SheetRowFacts,
+} from './worksheet.ts';
 
 const def: SheetRowFacts = { draws: false, definition: true };
 const value: SheetRowFacts = { draws: false, definition: false };
@@ -8,10 +17,10 @@ const none: SheetRowFacts = { draws: false, definition: false };
 
 describe('worksheet layout', () => {
   it('turns comments into prose and places a figure after the last drawing row', () => {
-    const texts = ['## Tangents', '# A cubic', 'f(x) = x^3', 'f(2)', 'y = f(x)', 'y = 12x - 16', '# done'];
+    const texts = ['## Tangents', '"A cubic"', 'f(x) = x^3', 'f(2)', 'y = f(x)', 'y = 12x - 16', '"done'];
     const facts = [none, none, def, value, draws, draws, none];
     expect(sheetLayout(texts, facts)).toEqual([
-      { kind: 'heading', row: 0, text: 'Tangents' },
+      { kind: 'heading', row: 0, text: 'Tangents', level: 2 },
       { kind: 'prose', row: 1, text: 'A cubic' },
       { kind: 'math', row: 2, section: 0 },
       { kind: 'math', row: 3, section: 0 },
@@ -80,5 +89,41 @@ describe('figure placement', () => {
     const view = { draws: false, definition: false, view: true };
     const cells = sheetLayout(texts, [draws, view, def, none, view]);
     expect(cells.map(c => (c.kind === 'figure' ? 'F' : c.kind === 'math' ? c.row : c.kind))).toEqual([0, 1, 'F', 2, 4]);
+  });
+});
+
+describe('row markers', () => {
+  it('reads headings, prose, prompts and questions', () => {
+    expect(textCell('# Rank', 0)).toEqual({ kind: 'heading', row: 0, text: 'Rank', level: 1 });
+    expect(textCell('"Rank counts; directions"', 1)).toEqual({
+      kind: 'prose',
+      row: 1,
+      text: 'Rank counts; directions',
+    });
+    expect(textCell('> what is rank?', 2)).toEqual({ kind: 'prompt', row: 2, text: 'what is rank?' });
+    expect(textCell('? rank(A) ∈ [0, 1, 2]', 3)).toEqual({
+      kind: 'question',
+      row: 3,
+      expr: 'rank(A)',
+      choices: ['0', '1', '2'],
+    });
+    expect(textCell('? d/dx f(x)', 4)).toEqual({ kind: 'question', row: 4, expr: 'd/dx f(x)', choices: null });
+    expect(textCell('y = x^2 # parabola', 5)).toBeNull();
+  });
+
+  it('hands the engine only the math', () => {
+    expect(analysisText('"prose"')).toBe('#');
+    expect(analysisText('> hi')).toBe('#');
+    expect(analysisText('? max(L) in [1, 2]')).toBe('max(L)');
+    expect(analysisText('det(M)')).toBe('det(M)');
+  });
+
+  it('accepts what the engine says holds', () => {
+    expect(answerHolds('Always true (1 = 1)')).toBe(true);
+    expect(answerHolds('Holds everywhere (checked numerically)')).toBe(true);
+    expect(answerHolds('True now (1 = 1)')).toBe(true);
+    expect(answerHolds('Never true (2 ≠ 1)')).toBe(false);
+    expect(answerHolds('False now (2 ≠ 0)')).toBe(false);
+    expect(answerHolds(undefined)).toBe(false);
   });
 });

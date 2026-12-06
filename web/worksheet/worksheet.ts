@@ -12,7 +12,17 @@ import { decodePayload, encodePayload } from '../../lib/link.ts';
 import { assignColors, DARK_PALETTE, LIGHT_PALETTE, takesColor } from '../../lib/palette.ts';
 import { sliderForm, writeSlider, type SliderForm } from '../../lib/slider.ts';
 import { noteColor, stripNote } from '../../lib/statements.ts';
-import { isDivider, readoutMatrix, sheetLayout, type SheetCell, type SheetRowFacts } from '../../lib/worksheet.ts';
+import {
+  analysisText,
+  answerCheck,
+  answerHolds,
+  isDivider,
+  readoutMatrix,
+  sheetLayout,
+  textCell,
+  type SheetCell,
+  type SheetRowFacts,
+} from '../../lib/worksheet.ts';
 import { SHEET_EXAMPLES } from './examples.ts';
 
 const sheet = document.getElementById('sheet')!;
@@ -26,39 +36,8 @@ const figures = new Map<number, HTMLIFrameElement>();
 /** Kinds that only read out: they never reach a figure. */
 const READOUT_ONLY = new Set(['value', 'tuple', 'note']);
 
-/** Mock: `quiz("question", answer, [choices])`. The engine evaluates the answer. */
-interface Quiz {
-  question: string;
-  answer: string;
-  choices: string[];
-}
-function topSplit(text: string): string[] {
-  const out: string[] = [];
-  let depth = 0,
-    quote = false,
-    start = 0;
-  for (let k = 0; k < text.length; k++) {
-    const c = text[k];
-    if (c === '"') quote = !quote;
-    else if (quote) continue;
-    else if ('([{'.includes(c)) depth++;
-    else if (')]}'.includes(c)) depth--;
-    else if (c === ',' && depth === 0) {
-      out.push(text.slice(start, k).trim());
-      start = k + 1;
-    }
-  }
-  out.push(text.slice(start).trim());
-  return out;
-}
-function parseQuiz(text: string): Quiz | null {
-  const m = /^\s*quiz\((.*)\)\s*$/.exec(text);
-  if (!m) return null;
-  const [q, answer, list] = topSplit(m[1]);
-  if (!q || !answer || !list) return null;
-  return { question: q.replace(/^"|"$/g, ''), answer, choices: topSplit(list.replace(/^\[|\]$/g, '')) };
-}
-const picked = new Map<number, string>();
+/** What the reader has answered: a choice clicked, or an expression typed. */
+const answers = new Map<number, string>();
 
 interface Evaluated {
   analysis: Analysis | null;
@@ -66,51 +45,63 @@ interface Evaluated {
   /** A definition's own value, read by analysing its bare name. */
   defValue: Map<number, string>;
   sliders: Map<number, { form: SliderForm; rhs: string; name: string }>;
+  /** `row|answer` → whether the engine finds the answer equal to the question's expression. */
+  checks: Map<string, boolean>;
   error?: string;
 }
 
 function evaluateSheet(texts: string[]): Evaluated {
   const sliders = new Map<number, { form: SliderForm; rhs: string; name: string }>();
   const defValue = new Map<number, string>();
+  const checks = new Map<string, boolean>();
+  const engineRows = texts.map(analysisText);
   let analysis: Analysis;
   try {
-    analysis = analyzeRows(
-      texts.map(t => parseQuiz(t)?.answer ?? t),
-      { readouts: true },
-    );
+    analysis = analyzeRows(engineRows, { readouts: true });
   } catch (e) {
     return {
       analysis: null,
       facts: texts.map(() => ({ draws: false, definition: false })),
       defValue,
       sliders,
+      checks,
       error: e instanceof Error ? e.message : String(e),
     };
   }
   // Probe each computed constant (`M = A B`, `best = …`) for its value: the
   // bare name as a row of its own reads out what the definition holds.
-  const probes: { row: number; name: string }[] = [];
+  const probes: { row: number; text: string; answer?: string }[] = [];
   for (const [i, row] of analysis.rows.entries()) {
     const def = row.def;
     if (row.error || def?.kind !== 'const') continue;
     const form = sliderForm(def.rhs, analysis.document.fnNames);
     if (form) sliders.set(i, { form, rhs: def.rhs, name: def.name });
     else if (/[A-Za-zͰ-Ͽ]/.test(def.rhs) && !analysis.defs.points.has(def.name))
-      probes.push({ row: i, name: def.name });
+      probes.push({ row: i, text: def.name });
+  }
+  // Grade each question's choices, and the reader's typed answer, by asking
+  // the engine whether answer = expression holds.
+  for (const [i, text] of texts.entries()) {
+    const cell = textCell(text, i);
+    if (cell?.kind !== 'question' || !cell.expr) continue;
+    const typed = answers.get(i);
+    const candidates = [...(cell.choices ?? []), ...(typed !== undefined && !cell.choices ? [typed] : [])];
+    for (const answer of candidates) probes.push({ row: i, text: answerCheck(answer, cell.expr), answer });
   }
   if (probes.length) {
     try {
-      const probed = analyzeRows([...texts, ...probes.map(p => p.name)], { readouts: true });
+      const probed = analyzeRows([...engineRows, ...probes.map(p => p.text)], { readouts: true });
       for (const [k, p] of probes.entries()) {
-        const info = probed.rows[texts.length + k]?.info;
-        if (info && !probed.rows[texts.length + k].error) defValue.set(p.row, info);
+        const row = probed.rows[texts.length + k];
+        if (p.answer !== undefined) checks.set(`${p.row}|${p.answer}`, !row?.error && answerHolds(row?.info));
+        else if (row?.info && !row.error) defValue.set(p.row, row.info);
       }
     } catch {
       // A probe that fails just shows no value.
     }
   }
   const facts = analysis.rows.map((row, i): SheetRowFacts => {
-    if (parseQuiz(texts[i])) return { draws: false, definition: false };
+    if (textCell(texts[i], i)) return { draws: false, definition: false };
     if (row.comment || isDivider(texts[i])) return { draws: false, definition: false };
     if (row.def) {
       const point = row.def.kind === 'const' && analysis.defs.points.has(row.def.name);
@@ -122,7 +113,7 @@ function evaluateSheet(texts: string[]): Evaluated {
     const shaded = object.kind === 'value' && !!object.shade;
     return { draws: shaded || !READOUT_ONLY.has(object.kind), definition: false };
   });
-  return { analysis, facts, defValue, sliders };
+  return { analysis, facts, defValue, sliders, checks };
 }
 
 /** Swatch colors for the rows of one figure, as the embedded graph assigns them. */
@@ -218,21 +209,25 @@ function build(cells: SheetCell[]): void {
       continue;
     }
     const row = cell.row;
-    if (cell.kind === 'heading' || cell.kind === 'prose') {
-      const who = cell.kind === 'prose' ? /^(Claude|You):\s*/.exec(cell.text) : null;
-      if (who) {
-        const bubble = el('div', `chat ${who[1] === 'You' ? 'me' : 'ai'}`);
-        bubble.append(el('span', 'who', who[1]), el('p', 'said', cell.text.slice(who[0].length)));
-        sheet.append(bubble);
-        continue;
-      }
-      const node = el(cell.kind === 'heading' ? 'h1' : 'p', cell.kind);
+    if (cell.kind === 'question') {
+      sheet.append(questionNode(cell));
+      continue;
+    }
+    if (cell.kind === 'heading' || cell.kind === 'prose' || cell.kind === 'prompt') {
+      const node = el(cell.kind === 'heading' ? (cell.level === 1 ? 'h1' : 'h2') : 'p', cell.kind);
       node.contentEditable = 'plaintext-only';
       node.spellcheck = true;
       node.textContent = cell.text;
       node.dataset.row = String(row);
+      const write = (text: string) =>
+        cell.kind === 'heading'
+          ? `${'#'.repeat(cell.level)} ${text}`
+          : cell.kind === 'prompt'
+            ? `> ${text}`
+            : // Straight quotes would end the text value: write curly ones.
+              `"${text.replace(/"([^"]*)"?/g, '“$1”')}"`;
       node.addEventListener('input', () => {
-        rows[row] = (cell.kind === 'heading' ? '## ' : '# ') + (node.textContent ?? '').replace(/[;\n]/g, ',');
+        rows[row] = write((node.textContent ?? '').replace(/\n/g, ' '));
         render();
       });
       node.addEventListener('keydown', e => {
@@ -241,7 +236,11 @@ function build(cells: SheetCell[]): void {
           insertRow(row + 1, '');
         }
       });
-      sheet.append(node);
+      if (cell.kind === 'prompt') {
+        const bubble = el('div', 'chat me');
+        bubble.append(el('span', 'who', 'You asked'), node);
+        sheet.append(bubble);
+      } else sheet.append(node);
       continue;
     }
     const wrap = el('div', 'cell');
@@ -268,7 +267,7 @@ function build(cells: SheetCell[]): void {
   add.addEventListener('click', () => insertRow(rows.length, ''));
   sheet.append(add);
   if (focusRow !== undefined) {
-    const again = sheet.querySelector<HTMLElement>(`[data-row="${focusRow}"]:is(input, h1, p)`);
+    const again = sheet.querySelector<HTMLElement>(`[data-row="${focusRow}"]:is(input, h1, h2, p)`);
     again?.focus();
     if (again instanceof HTMLInputElement && caret !== null) again.setSelectionRange(caret, caret);
   }
@@ -290,6 +289,24 @@ function update(cells: SheetCell[], evaluated: Evaluated): void {
     if (open) open.href = `/#${payload}`;
     for (const i of cell.rows) if (evaluated.facts[i].draws) drawnIn.set(i, figureNumber);
     if (analysis) for (const [i, c] of figureColors(analysis, cell.rows)) colors.set(i, c);
+  }
+  for (const box of sheet.querySelectorAll<HTMLElement>('.qbox')) {
+    const i = Number(box.dataset.row);
+    const answer = answers.get(i);
+    const right = answer !== undefined ? evaluated.checks.get(`${i}|${answer}`) : undefined;
+    for (const b of box.querySelectorAll<HTMLButtonElement>('.opt')) {
+      b.classList.toggle('right', b.dataset.answer === answer && right === true);
+      b.classList.toggle('wrong', b.dataset.answer === answer && right === false);
+    }
+    box.querySelector('.answer')?.classList.toggle('right', right === true);
+    const verdict = box.querySelector<HTMLElement>('.verdict')!;
+    const expr = box.dataset.expr!;
+    verdict.textContent =
+      answer === undefined || answer === ''
+        ? ''
+        : right
+          ? `Correct. equation.io checked that ${answer} = ${expr}.`
+          : `Not quite: equation.io finds ${answer} ≠ ${expr} here.`;
   }
   for (const wrap of sheet.querySelectorAll<HTMLElement>('.cell')) {
     const i = Number(wrap.dataset.row);
@@ -319,39 +336,6 @@ function update(cells: SheetCell[], evaluated: Evaluated): void {
       out.append(el('span', 'error', info.error));
       continue;
     }
-    const quiz = parseQuiz(rows[i]);
-    if (quiz) {
-      wrap.classList.add('quiz');
-      const truth = (info.info ?? '').replace(/^[=≈]\s*/, '');
-      const box = el('div', 'qbox');
-      box.append(el('p', 'qq', quiz.question));
-      const opts = el('div', 'opts');
-      for (const c of quiz.choices) {
-        const b = el('button', 'opt', c);
-        b.type = 'button';
-        const chosen = picked.get(i) === c;
-        if (chosen) b.classList.add(Number(c) === Number(truth) ? 'right' : 'wrong');
-        b.addEventListener('click', () => {
-          picked.set(i, c);
-          render();
-        });
-        opts.append(b);
-      }
-      box.append(opts);
-      const p = picked.get(i);
-      if (p !== undefined)
-        box.append(
-          el(
-            'p',
-            'verdict',
-            Number(p) === Number(truth)
-              ? `Correct. equation.io computed ${quiz.answer} = ${truth}.`
-              : `Not quite. Drag the slider and look again.`,
-          ),
-        );
-      out.append(box);
-      continue;
-    }
     const slider = evaluated.sliders.get(i);
     // The slider survives updates, so a drag in progress keeps its grip.
     if (!slider) {
@@ -370,6 +354,43 @@ function update(cells: SheetCell[], evaluated: Evaluated): void {
       out.append(el('span', 'note', info.text.slice(at.length).replace(/^\s*#\s?/, '')));
     if (info.note) out.append(el('span', 'note', info.note));
   }
+}
+
+/** A question: choice buttons, or a field for a typed answer, graded by the engine. */
+function questionNode(cell: Extract<SheetCell, { kind: 'question' }>): HTMLElement {
+  const box = el('div', 'qbox');
+  box.dataset.row = String(cell.row);
+  box.dataset.expr = cell.expr;
+  const head = el('div', 'qhead');
+  head.append(el('span', 'qmark', '?'), el('code', 'qexpr', cell.expr));
+  box.append(head);
+  if (cell.choices) {
+    const opts = el('div', 'opts');
+    for (const c of cell.choices) {
+      const b = el('button', 'opt', c);
+      b.type = 'button';
+      b.dataset.answer = c;
+      b.addEventListener('click', () => {
+        answers.set(cell.row, c);
+        render();
+      });
+      opts.append(b);
+    }
+    box.append(opts);
+  } else {
+    const input = el('input', 'answer');
+    input.placeholder = 'Type your answer';
+    input.spellcheck = false;
+    input.value = answers.get(cell.row) ?? '';
+    input.dataset.row = String(cell.row);
+    input.addEventListener('input', () => {
+      answers.set(cell.row, input.value.trim());
+      render();
+    });
+    box.append(input);
+  }
+  box.append(el('p', 'verdict'));
+  return box;
 }
 
 /** A slider is rebuilt only when its name or range changes, not its value. */
@@ -414,7 +435,7 @@ function scheduleRender(): void {
 function insertRow(at: number, text: string): void {
   rows.splice(at, 0, text);
   render(true);
-  sheet.querySelector<HTMLElement>(`[data-row="${at}"]:is(input, h1, p)`)?.focus();
+  sheet.querySelector<HTMLElement>(`[data-row="${at}"]:is(input, h1, h2, p)`)?.focus();
 }
 
 function onRowKey(e: KeyboardEvent, row: number, input: HTMLInputElement): void {

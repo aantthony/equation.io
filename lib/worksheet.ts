@@ -2,14 +2,17 @@
  * Worksheet view: the same document as a graph, read top to bottom.
  *
  * A worksheet is not a new file format. It is the row list a `/g/` link
- * already carries, laid out as cells instead of drawn on one canvas:
+ * already carries, laid out as cells instead of drawn on one canvas. A row's
+ * first character says what it is:
  *
- *   ## Heading          a heading cell (any `#` row is a comment to the graph view)
- *   # Some prose        a paragraph
+ *   # Title, ## Section   a heading (the graph view's group heading)
+ *   "Some prose"          a paragraph: a text value, so `;` inside it is safe
  *   A = ((1, 2), (3, 4))
- *   det(A)              a math cell; its readout (`= -2`) shows under it
- *   y = x^2             a math cell that draws: it goes into the section's figure
- *   ---                 ends the section; the next rows draw in a new figure
+ *   det(A)                a math cell; its readout (`= -2`) shows under it
+ *   y = x^2               a math cell that draws: it goes into the section's figure
+ *   ---                   ends the section; the next rows draw in a new figure
+ *   > What is rank?       the reader's message to an AI (its reply is prose and math rows)
+ *   ? rank(A) ∈ [0, 1, 2] a question the engine grades; without `∈ [...]` it takes a typed answer
  *
  * So every worksheet is a graph link and every graph link is a worksheet,
  * and the two views are a toggle. `---` is the graph view's panel divider,
@@ -34,8 +37,10 @@ export interface SheetRowFacts {
 }
 
 export type SheetCell =
-  | { kind: 'heading'; row: number; text: string }
+  | { kind: 'heading'; row: number; text: string; level: number }
   | { kind: 'prose'; row: number; text: string }
+  | { kind: 'prompt'; row: number; text: string }
+  | { kind: 'question'; row: number; expr: string; choices: string[] | null }
   | { kind: 'math'; row: number; section: number }
   | { kind: 'figure'; section: number; rows: number[] };
 
@@ -45,14 +50,61 @@ export function isDivider(text: string): boolean {
   return DIVIDER_RE.test(text.trim());
 }
 
-/** `## Title` is a heading, `# text` prose; `#e24` alone is not a comment the app accepts. */
-function commentCell(text: string, row: number): SheetCell | null {
+/** Commas at the top level of a text, outside brackets and quotes. */
+export function topSplit(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote = false;
+  let start = 0;
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k];
+    if (c === '"') quote = !quote;
+    else if (quote) continue;
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) depth--;
+    else if (c === ',' && depth === 0) {
+      out.push(text.slice(start, k).trim());
+      start = k + 1;
+    }
+  }
+  out.push(text.slice(start).trim());
+  return out;
+}
+
+/** The cell a row that is not math makes, or null for a math row. */
+export function textCell(text: string, row: number): Exclude<SheetCell, { kind: 'math' | 'figure' }> | null {
   const t = text.trim();
-  const heading = /^##+\s*(.*)$/.exec(t);
-  if (heading) return { kind: 'heading', row, text: heading[1] };
-  const prose = /^#\s?(.*)$/.exec(t);
-  if (prose) return { kind: 'prose', row, text: prose[1] };
+  const heading = /^(#+)\s+(.*)$/.exec(t) ?? /^(#+)()$/.exec(t);
+  if (heading) return { kind: 'heading', row, text: heading[2], level: heading[1].length };
+  if (t.startsWith('"')) return { kind: 'prose', row, text: t.replace(/^"/, '').replace(/"$/, '') };
+  if (t.startsWith('>')) return { kind: 'prompt', row, text: t.slice(1).trim() };
+  if (t.startsWith('?')) {
+    const body = t.slice(1).trim();
+    const choice = /^(.*?)\s*(?:∈|\bin\b)\s*\[(.*)\]$/.exec(body);
+    return choice
+      ? { kind: 'question', row, expr: choice[1].trim(), choices: topSplit(choice[2]).filter(Boolean) }
+      : { kind: 'question', row, expr: body, choices: null };
+  }
   return null;
+}
+
+/**
+ * What the engine reads for a row: math as written, a question's expression,
+ * and an empty comment for the rows that are only text.
+ */
+export function analysisText(text: string): string {
+  const cell = textCell(text, 0);
+  if (!cell || cell.kind === 'heading') return text;
+  return cell.kind === 'question' ? cell.expr : '#';
+}
+
+/** The row that checks an answer: true when the engine finds the two equal (`Always true`, `True now` with sliders, `Holds everywhere`). */
+export function answerCheck(answer: string, expr: string): string {
+  return `(${answer}) = (${expr})`;
+}
+
+export function answerHolds(info: string | undefined): boolean {
+  return !!info && /^(Always true|True now|Holds everywhere)/.test(info);
 }
 
 /** Each row's section: the number of `---` dividers above it. */
@@ -70,7 +122,7 @@ export function figureRows(texts: readonly string[], facts: readonly SheetRowFac
   const at = sections(texts);
   const keep = new Set<number>();
   for (const [i, f] of facts.entries()) {
-    if (isDivider(texts[i]) || commentCell(texts[i], i)) continue;
+    if (isDivider(texts[i]) || textCell(texts[i], i)) continue;
     if (f.definition && !f.draws) keep.add(i);
     else if (at[i] === section && (f.draws || f.view)) keep.add(i);
   }
@@ -108,7 +160,7 @@ export function sheetLayout(texts: readonly string[], facts: readonly SheetRowFa
   const cells: SheetCell[] = [];
   for (const [i, text] of texts.entries()) {
     if (isDivider(text)) continue;
-    cells.push(commentCell(text, i) ?? { kind: 'math', row: i, section: at[i] });
+    cells.push(textCell(text, i) ?? { kind: 'math', row: i, section: at[i] });
     if (lastDraw.get(at[i]) === i)
       cells.push({ kind: 'figure', section: at[i], rows: figureRows(texts, facts, at[i]) });
   }
