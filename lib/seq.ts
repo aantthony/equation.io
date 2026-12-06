@@ -104,14 +104,52 @@ const TUPLE_MAX = 10000;
  *  (ResolveOpts.tupleRun). `point` is its seed's dimension when the seed is
  *  a point, (0.5, 0) or (1, 2, 3). */
 export interface TupleRun {
-  readonly terms: readonly (readonly number[])[];
+  readonly terms: readonly (readonly TupleValue[])[];
   /** Every name its steps and seed read: the constants it depends on. */
   readonly reads: ReadonlySet<string>;
   readonly point?: 2 | 3;
 }
 
-/** A value inside a tuple-valued recurrence's step: one number, or a tuple. */
-type TupleValue = number | number[];
+/** A value inside a tuple-valued recurrence's step: one number, or a tuple,
+ *  whose elements may be tuples in turn (a tuple of points, a matrix). */
+export type TupleValue = number | TupleValue[];
+
+const flat = (t: readonly TupleValue[]): t is number[] => t.every(x => typeof x === 'number');
+/** How many numbers a value holds. */
+const sizeOf = (v: TupleValue): number => (typeof v === 'number' ? 1 : v.reduce((n: number, x) => n + sizeOf(x), 0));
+/** f on every number of a value. */
+const deep = (v: TupleValue, f: (x: number) => number): TupleValue =>
+  typeof v === 'number' ? f(v) : v.map(x => deep(x, f));
+const SHAPES = 'Tuples add and subtract position by position, and only when they are the same length.';
+/** f on the numbers of two values of one shape, position by position. */
+const zip = (a: TupleValue, b: TupleValue, f: (x: number, y: number) => number): TupleValue => {
+  if (typeof a === 'number' && typeof b === 'number') return f(a, b);
+  if (typeof a === 'number' || typeof b === 'number' || a.length !== b.length) throw new Error(SHAPES);
+  return a.map((x, k) => zip(x, b[k], f));
+};
+/** A matrix (or a deeper tensor) applied to a tuple: its last index summed
+ *  against the tuple's first, as juxtaposition contracts everywhere else. So
+ *  a matrix with a tuple of points is their combinations, a row at a time. */
+const apply = (a: TupleValue[], b: TupleValue[]): TupleValue => {
+  if (!flat(a)) {
+    // Every row a tuple: a matrix. A number among tuples is no shape at all.
+    if (!a.every(row => Array.isArray(row)))
+      throw new Error('A matrix is a tuple of rows of one length, like ((1, 2), (3, 4)).');
+    return a.map(row => apply(row as TupleValue[], b));
+  }
+  if (a.length !== b.length)
+    throw new Error(`A matrix with ${a.length} columns takes a tuple of ${a.length}, not of ${b.length}.`);
+  return a.map((x, j) => deep(b[j], y => x * y)).reduce((sum, term) => zip(sum, term, (x, y) => x + y));
+};
+
+/** A tuple-valued recurrence's term as an expression, as the document writes
+ *  one: a tuple of numbers, or of tuples (a tuple of points is a vec of vecs). */
+export const nestedExpr = (v: TupleValue): Expr =>
+  typeof v === 'number'
+    ? { kind: 'num', value: v }
+    : flat(v)
+      ? tupleExpr(v)
+      : { kind: 'vec', items: v.map(nestedExpr) };
 
 /** A run stopped by its own rules rather than broken: off the end of its
  *  input or its stack, or at a step with no case that holds (a machine with
@@ -145,7 +183,7 @@ function runTuple(e: Expr, leaf: (e: Expr) => TupleValue): TupleValue {
       throw new Error('A tuple is not one number: read one element of it, like top(s) or s[1].');
     return v;
   };
-  const tuple = (x: Expr): number[] => {
+  const tuple = (x: Expr): TupleValue[] => {
     const v = runTuple(x, leaf);
     return typeof v === 'number' ? [v] : v;
   };
@@ -167,7 +205,8 @@ function runTuple(e: Expr, leaf: (e: Expr) => TupleValue): TupleValue {
   switch (e.kind) {
     case 'vec':
     case 'list':
-      return e.items.map(one);
+      // (A tuple may hold tuples: a tuple of points, a matrix written out.)
+      return e.items.map(x => runTuple(x, leaf));
     case 'piecewise': {
       for (const c of e.cases) if (holds(c.cond)) return runTuple(c.value, leaf);
       if (e.otherwise) return runTuple(e.otherwise, leaf);
@@ -196,10 +235,8 @@ function runTuple(e: Expr, leaf: (e: Expr) => TupleValue): TupleValue {
         );
       return s[k - 1];
     }
-    case 'neg': {
-      const a = runTuple(e.a, leaf);
-      return typeof a === 'number' ? -a : a.map(x => -x);
-    }
+    case 'neg':
+      return deep(runTuple(e.a, leaf), x => -x);
     case 'bin': {
       const a = runTuple(e.a, leaf);
       const b = runTuple(e.b, leaf);
@@ -207,13 +244,17 @@ function runTuple(e: Expr, leaf: (e: Expr) => TupleValue): TupleValue {
         evaluate({ kind: 'bin', op: e.op, a: { kind: 'num', value: x }, b: { kind: 'num', value: y } }, {});
       if (typeof a === 'number' && typeof b === 'number') return op(a, b);
       if (typeof a !== 'number' && typeof b !== 'number') {
-        if ((e.op !== '+' && e.op !== '-') || a.length !== b.length)
-          throw new Error('Tuples add and subtract position by position, and only when they are the same length.');
-        return a.map((x, k) => op(x, b[k]));
+        // A matrix against a tuple: G p, each row's combination of p's elements.
+        if (e.op === '*' && !flat(a)) return apply(a, b);
+        if (e.op !== '+' && e.op !== '-') throw new Error(SHAPES);
+        // A point moves every point of a tuple of them: p + (1, 1).
+        if (flat(b) && !flat(a)) return a.map(x => zip(x, b, op));
+        if (flat(a) && !flat(b)) return b.map(y => zip(a, y, op));
+        return zip(a, b, op);
       }
       // A number with a tuple applies to each element: 2 s, s/2, 1 + p.
-      if (typeof a === 'number') return (b as number[]).map(y => op(a, y));
-      return a.map(x => op(x, b as number));
+      if (typeof a === 'number') return deep(b, y => op(a, y));
+      return deep(a, x => op(x, b as number));
     }
     default:
       throw new Error(`A tuple cannot be read here: ${e.kind}.`);
@@ -452,7 +493,36 @@ function classifyTupleRun(scan: SeqScan, run: TupleRun, constNames: ReadonlySet<
   // The run is computed once, at these values: a slider recomputes it. They
   // are what its steps read, through functions and tuples too.
   const params = [...run.reads].filter(v => constNames.has(v)).sort();
-  const { terms, point } = run;
+  const { point } = run;
+  // Terms that are tuples of points draw every point of every term.
+  const nested = run.terms.some(t => !flat(t));
+  const dim = nested ? (run.terms[0]?.[0] as number[] | undefined)?.length : undefined;
+  if (nested) {
+    const points = run.terms.flat() as number[][];
+    if ((dim !== 2 && dim !== 3) || !points.every(p => Array.isArray(p) && p.length === dim && flat(p))) {
+      // Anything deeper (a matrix stepped by a matrix) reads as its numbers, a row per term.
+      const rows = run.terms.map(t => (t as unknown[]).flat(Infinity) as number[]);
+      return {
+        object: { kind: 'lattice', expr: { kind: 'num', value: NaN }, axes: ['h', scan.index], rows },
+        animated: false,
+        needs3D: false,
+        params,
+      };
+    }
+    return {
+      object: {
+        kind: 'list',
+        element: 'point',
+        storage: 'packed',
+        dimension: dim,
+        coordinates: Array.from({ length: dim }, (_, c) => Float64Array.from(points, p => p[c])),
+      },
+      animated: false,
+      needs3D: dim === 3,
+      params,
+    };
+  }
+  const terms = run.terms as number[][];
   if (point && terms.length && terms.every(t => t.length === point))
     return {
       object: {
@@ -535,13 +605,36 @@ export function sequenceResolver(
     }
     return false;
   };
+  /** A matrix, a tensor or a tuple of points the document names, as nested
+   *  numbers; null for any other name. */
+  const nestedDef = (name: string, number: (e: Expr) => number, points = false): TupleValue[] | null => {
+    const m = defs.mats.get(name);
+    if (m) return m.map(row => row.map(number));
+    const t = defs.tensors.get(name);
+    if (t) {
+      const nest = (shape: readonly number[], at: number): TupleValue => {
+        if (!shape.length) return number(t.data[at]);
+        const stride = shape.slice(1).reduce((n, d) => n * d, 1);
+        return Array.from({ length: shape[0] }, (_, k) => nest(shape.slice(1), at + k * stride));
+      };
+      return nest(t.shape, 0) as TupleValue[];
+    }
+    const l = defs.lists.get(name);
+    if (l && l.kind === 'list' && isTuple(l) && axesOf(l).length === 1 && l.items.every(p => p.kind === 'vec'))
+      return l.items.map(p => (p as Expr & { kind: 'vec' }).items.map(number));
+    // (A named point is the tuple of its coordinates.)
+    const dim = points ? defs.pointDims.get(name) : undefined;
+    if (dim) return pointComps(name, dim).map(c => number({ kind: 'var', name: c }));
+    return null;
+  };
   const isTupleSeq = (name: string): boolean => {
     const known = tupleValued.get(name);
     if (known !== undefined) return known;
     const scan = defs.sequences.get(name);
     let tuple = false;
     if (scan?.rec && !scan.lattice) {
-      tuple = !!scan.emptySeed;
+      // (A seed that is a tuple of points steps whole: a configuration.)
+      tuple = !!scan.emptySeed || !!nestedDef(`${name}_0`, () => 0);
       if (!tuple)
         try {
           const step = parseExpr(scan.rhs, new Set(defs.fns.keys()), indexNames(), opts.valueNames);
@@ -554,14 +647,25 @@ export function sequenceResolver(
     return tuple;
   };
   /** Tuple-valued recurrences' terms so far, and the error a run stopped at. */
-  const runs = new Map<string, { terms: number[][]; reads: Set<string>; end?: Error }>();
+  const runs = new Map<string, { terms: TupleValue[][]; reads: Set<string>; end?: Error }>();
   const computing = new Set<string>();
   /** One number a tuple-valued step reads, with every name a constant. */
   const tupleLeaf =
     (name: string, reads?: Set<string>) =>
     (e: Expr): TupleValue => {
-      const value = lowerLists(exactCases(e), listGetter(defs), opts);
       const env = opts.consts ?? {};
+      const number = (x: Expr): number => {
+        for (const v of freeVars(x)) {
+          reads?.add(v);
+          if (env[v] === undefined) throw new Error(`Sequence ${name} terms need constant parameters (found ${v}).`);
+        }
+        return evaluate(x, env);
+      };
+      // A matrix or a tuple of points the document names is itself here: G
+      // in G p_n, a seed p_0 = X.
+      const named = e.kind === 'var' ? nestedDef(e.name, number, true) : null;
+      if (named) return named;
+      const value = lowerLists(exactCases(e), listGetter(defs), opts);
       for (const v of freeVars(value)) {
         reads?.add(v);
         if (v === 't')
@@ -577,14 +681,14 @@ export function sequenceResolver(
     };
   /** The tuple a tuple-valued recurrence starts from: its seed `s_0`, or the
    *  empty tuple. */
-  const tupleSeed = (name: string): number[] => {
+  const tupleSeed = (name: string): TupleValue[] => {
     const seed = `${name}_0`;
     const scan = defs.sequences.get(name)!;
     if (scan.emptySeed) return [];
     const leaf = tupleLeaf(name, runs.get(name)?.reads);
     const dim = defs.pointDims.get(seed);
     if (dim) return pointComps(seed, dim).flatMap(c => leaf({ kind: 'var', name: c }));
-    if (defs.lists.has(seed) || defs.consts.has(seed)) {
+    if (defs.lists.has(seed) || defs.consts.has(seed) || defs.mats.has(seed) || defs.tensors.has(seed)) {
       const value = leaf({ kind: 'var', name: seed });
       return typeof value === 'number' ? [value] : value;
     }
@@ -593,7 +697,7 @@ export function sequenceResolver(
   };
   /** Term k of tuple-valued recurrence `name`, as numbers: null past where
    *  its run stops when `partial`, else that stop's error. */
-  const tupleTerm = (name: string, k: number, partial = false): number[] | null => {
+  const tupleTerm = (name: string, k: number, partial = false): TupleValue[] | null => {
     let run = runs.get(name);
     if (!run) runs.set(name, (run = { terms: [], reads: new Set() }));
     if (k < run.terms.length) return run.terms[k];
@@ -610,7 +714,7 @@ export function sequenceResolver(
       const step = parseExpr(scan.rhs, new Set(defs.fns.keys()), indexNames(), opts.valueNames);
       while (run.terms.length <= k) {
         const i = run.terms.length;
-        let next: number[];
+        let next: TupleValue[];
         try {
           if (i === 0) next = tupleSeed(name);
           else {
@@ -620,7 +724,7 @@ export function sequenceResolver(
             const value = runTuple(resolveSeq(at), leaf);
             next = typeof value === 'number' ? [value] : value;
           }
-          if (next.length > TUPLE_MAX) throw new Error(`${name}_${i} is longer than ${TUPLE_MAX} elements.`);
+          if (sizeOf(next) > TUPLE_MAX) throw new Error(`${name}_${i} is longer than ${TUPLE_MAX} elements.`);
         } catch (err) {
           if (!(err instanceof Error) || !HALTS.test(err.message)) throw err;
           const why = err.message.startsWith('No case')
@@ -657,7 +761,7 @@ export function sequenceResolver(
     // is the tuple itself, as numbers (or missing, past where it stops).
     if (isTupleSeq(name)) {
       const value = tupleTerm(name, k, partial);
-      return value ? tupleExpr(value) : { kind: 'num', value: NaN };
+      return value ? nestedExpr(value) : { kind: 'num', value: NaN };
     }
     const key = `${name}_${k}`;
     if (protectedNames.has(key) || defs.consts.has(key)) return { kind: 'var', name: key };

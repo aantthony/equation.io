@@ -35,6 +35,7 @@ import {
   matAdd,
   matMul,
   matNeg,
+  MAT_POWER_MAX,
   matPow,
   matScale,
   matVec,
@@ -431,7 +432,19 @@ function lowerTensor(e: Expr, lo: (n: Expr) => LV, getMat: GetMat): Tensor | nul
             return tensorScale(a, { kind: 'bin', op: '/', a: { kind: 'num', value: 1 }, b: r.data[0] });
           }
         }
-        // (A power is matrix algebra: e^(th e_x ∧ e_y) is lowerMat's.)
+        // A whole power of a square matrix too large for matrix algebra
+        // (a walk on a graph of five vertices, G^3): the product repeated.
+        // (Any other power is matrix algebra: e^(th e_x ∧ e_y) is lowerMat's.)
+        if (e.op === '^' && a && !b && a.shape.length === 2 && a.shape[0] === a.shape[1] && a.shape[0] > 3) {
+          const n = e.b.kind === 'num' ? e.b.value : NaN;
+          if (!Number.isInteger(n) || n < 1 || n > MAT_POWER_MAX)
+            throw new Error(
+              `A power of a ${a.shape[0]}×${a.shape[0]} matrix is a whole number from 1 to ${MAT_POWER_MAX}.`,
+            );
+          let out = a;
+          for (let k = 1; k < n; k++) out = product(out, a);
+          return out;
+        }
         return null;
       }
       case 'index': {

@@ -586,6 +586,154 @@ export const EXAMPLES: Array<[string, Array<[string, string, string]>]> = [
   ],
   // Multivectors draw grade by grade: vectors as arrows, bivectors as
   // oriented discs, trivectors as cubes; quaternions are the even ones.
+  // The geometry of "Euclidean geometry in the asymptotic spectrum of
+  // tensors": a wire between two sites costs their distance, and a bit shared
+  // by a set of sites costs the mean width of their convex hull.
+  // Nothing here is built in: the mean width is a function the rows define,
+  // half the way round hull(P) read as a tuple of corners.
+  [
+    'mean width + tensor prices',
+    [
+      [
+        'one shared bit vs three wires',
+        'A = (-3, -1); B = (3, -1); C = (0, 3); q = 2; ' +
+          '# the mean width of a hull: half the way round its corners; W(Q) = sum[k=1..count(Q)] |Q[k] - Q[mod(k, count(Q)) + 1]|/2; ' +
+          '# a label shared by all three sites costs the mean width; hull(A, B, C); ' +
+          'W(hull(A, B, C)) log2(q); --- right; ' +
+          '# three independent wires cost the whole perimeter; segment(A, B); segment(B, C); segment(C, A); ' +
+          '(|A - B| + |B - C| + |C - A|) log2(q)',
+        'geometry draggable measure tensor split-view',
+      ],
+      [
+        'mean width: the average shadow',
+        'P = [(-2, -1), (2.5, -1.5), (3, 1), (0.5, 2.5), (-1.5, 1.5)]; hull(P); a = 0.6; n = (cos(a), sin(a)); ' +
+          '# how far P reaches at the angle q, and the width of its shadow there; ' +
+          'h(q) = max(P.x cos(q) + P.y sin(q)); s(q) = h(q) + h(q + pi); ' +
+          '# the slab that holds the hull, and its shadow on a line along n; ' +
+          '-h(a + pi) < x cos(a) + y sin(a) < h(a); segment(-h(a + pi) n, h(a) n); s(a); ' +
+          '# averaged over every direction, times pi/2: half the way round the hull; g = interval(0, pi); ' +
+          'pi/2 mean(s(g)); W(Q) = sum[k=1..count(Q)] |Q[k] - Q[mod(k, count(Q)) + 1]|/2; W(hull(P)); ' +
+          '--- below 35%; view(x = -0.3..3.45, y = 3..7.5); (g, s(g)); (a, s(a))',
+        'geometry slider measure split-view',
+      ],
+      [
+        'copying a shared bit: free inside the hull',
+        'P = [(-3, -1), (3, -1), (0, 3)]; hull(P); ' +
+          '# the mean width of a hull: half the way round its corners; W(Q) = sum[k=1..count(Q)] |Q[k] - Q[mod(k, count(Q)) + 1]|/2; ' +
+          '# what one more copy at (x, y) adds to the price; W(hull(P, (x, y))) - W(hull(P)); ' +
+          'W(hull(P, (x, y))) = W(hull(P)) + [1, 2, 3]; # drag Z out of the triangle; Z = (1, 0.5); ' +
+          'W(hull(P, Z)) - W(hull(P))',
+        'geometry draggable scalar-field implicit tensor',
+      ],
+      [
+        'widths add over Minkowski sums',
+        'P = [(0, 0), (2, 0), (1, 1.6)]; a = 0.5; Q = [(0, 0), 2(cos(a), sin(a)), (-1, 1)]; hull(P + (5.5, 2)); ' +
+          'hull(Q + (6.5, -2)); # every point of P plus every point of Q; hull(P + Q); P + Q; ' +
+          '# the mean width of a hull: half the way round its corners; ' +
+          'W(H) = sum[k=1..count(H)] |H[k] - H[mod(k, count(H)) + 1]|/2; ' +
+          'W(hull(P)) + W(hull(Q)); W(hull(P + Q))',
+        'geometry list slider measure',
+      ],
+      [
+        'four-point inequality',
+        'A = (-3, -1); B = (2, -2); C = (3, 1.5); D = (-3.5, 2); polygon(A, B, C, D); segment(A, C); ' +
+          'segment(B, D); # the diagonals, squared, are at most the sides, squared; |A - C|^2 + |B - D|^2; ' +
+          '|A - B|^2 + |B - C|^2 + |C - D|^2 + |D - A|^2; ' +
+          '# short by 4 |MN|^2: equal for a parallelogram; M = midpoint(A, C); N = midpoint(B, D); ' +
+          'segment(M, N); 4 |M - N|^2',
+        'geometry draggable measure',
+      ],
+      [
+        'distance is convex along two segments',
+        'A = (-3, -2); B = (3, -1); C = (-2, 2.5); D = (1, 0.5); segment(A, B); segment(C, D); s = (1 + sin(t))/2; ' +
+          'X = A + s (B - A); Y = C + s (D - C); segment(X, Y); --- right 40%; view(x = -0.1..1.1, y = 0..5); ' +
+          '# the distance at s stays under the chord; (u, |A + u (B - A) - C - u (D - C)|); ' +
+          '(u, (1 - u) |A - C| + u |B - D|); (s, |X - Y|)',
+        'geometry draggable animated split-view',
+      ],
+      [
+        'crossing two wires: the rank exponents',
+        'a = 2; b = 1.5; S = a^2 + b^2; view(x = -0.5..4.5, y = -0.5..4); ' +
+          '# across the two cuts the exponents are sqrt(S + δ) and sqrt(S - δ): a circle; δ = interval(-S, S); ' +
+          '(sqrt(S + δ), sqrt(S - δ)); # at δ = 0 both are the hypotenuse of the two wire lengths; ' +
+          'polygon((0, 0), (a, 0), (a, b)); (sqrt(S), sqrt(S)); sqrt(S)',
+        'geometry slider parametric tensor',
+      ],
+    ],
+  ],
+  // Parts II and III of the same paper (routing, expanders, compression), in
+  // rows: a graph is a tuple of points and a list of edges, its walk a matrix.
+  [
+    'routing, walks + compression',
+    [
+      [
+        'a graph’s energy: the Poincaré ratio',
+        'A = (-3, -1); B = (0, -2.5); C = (3, -1); D = (2, 2); E = (-2, 2); X = (A, B, C, D, E); n = count(X); ' +
+          '# the edges, as pairs of vertices; J = [(1, 2), (2, 3), (3, 4), (4, 5), (5, 1)]; segment(X[J.x], X[J.y]); ' +
+          '# the mean squared length of an edge; S = mean(|X[J.x] - X[J.y]|^2); ' +
+          '# the mean squared distance of two vertices; V = sum[a=1..n] sum[b=1..n] |X[a] - X[b]|^2/n^2; ' +
+          '# a port graph keeps this ratio bounded wherever the points go; V/S',
+        'geometry draggable measure list',
+      ],
+      [
+        'a lazy walk draws points to their barycentre',
+        'A = (-3, -1); B = (0, -2.5); C = (3, -1); D = (2, 2); E = (-2, 3); X = (A, B, C, D, E); n = count(X); ' +
+          '# a step of the walk on the 5-cycle, as a matrix; ' +
+          'G = ((0, 1, 0, 0, 1), (1, 0, 1, 0, 0), (0, 1, 0, 1, 0), (0, 0, 1, 0, 1), (1, 0, 0, 1, 0))/2; ' +
+          '# each point moves halfway to the barycentre of its neighbours; p_0 = X; p_{n+1} = (p_n + G p_n)/2; ' +
+          'k = 3; polygon(X); polygon(p_k); ' +
+          '# the mean squared distance falls step by step; V(Q) = sum[a=1..n] sum[b=1..n] |Q[a] - Q[b]|^2/n^2; V(p_k)/V(X)',
+        'geometry sequence slider matrix measure',
+      ],
+      [
+        'the price of a demand: a Legendre transform',
+        's = 0.5; view(x = -1..5, y = -1..5); ' +
+          '# a strongly convex score on the box of prices 0..2; f(q) = q^2/2 + max(q - 1, 0)^2; q = interval(0, 2); ' +
+          '# the potential of an inventory z: the best price against the score; F(z) = max(z q - s f(q)); y = F(x); ' +
+          '# its slope is the price that attains it: the marginal cost of one more unit; y = (F(x + 0.1) - F(x - 0.1))/0.2; ' +
+          '# as s falls to 0 the potential rises to the cost of routing on the core; y = 2 x',
+        'slider derivative',
+      ],
+      [
+        'an altimeter: a long wire reads a short move',
+        'B = (0, 0); C = (0.8, 0.5); M = 6; view(x = -2..8, y = -3..3); ' +
+          '# a record moves from B to C, and a wire runs from B to an end at distance M beyond C; ' +
+          'vector(B, C); segment(C, C + (M, 0)); segment(B, C + (M, 0)); ' +
+          '# its length less M reads the move along the wire, more exactly the longer it is; ' +
+          '|C + (M, 0) - B| - M; C.x - B.x; ' +
+          '# the moves that read the same: nearly straight lines; |(x, y) + (M, 0) - B| - M = [-1, -0.5, 0.5, 1]',
+        'geometry draggable slider implicit measure',
+      ],
+      [
+        'a rail through a grid cell: the lens estimate',
+        'R = 7; U = (0.6, 1.4); view(x = -8..8, y = -4..4); ' +
+          '# a rail runs focus to focus through the cell at U; ' +
+          'polyline((-R, 0), U - (1, 0), U + (1, 0), (R, 0)); segment((-R, 0), (R, 0)); ' +
+          '# what it costs beyond the straight line; |U - (1, 0) + (R, 0)| + 2 + |(R, 0) - U - (1, 0)| - 2 R; ' +
+          '# is at most u²/2a at each end: far foci make the detour free; ' +
+          'U.y^2/(2 (R - 1 + U.x)) + U.y^2/(2 (R - 1 - U.x))',
+        'geometry draggable slider measure',
+      ],
+      [
+        'six parties: one layout saves half the energy',
+        'A = (-3, -1); B = (3, -1); C = (0, 0.5); D = (0, 3.5); M = (-1.5, 1.5); N = (1.5, 1.5); s(P, Q) = |P - Q|^2; ' +
+          '# the demands; segment(A, B); segment(C, D); ' +
+          '# the first layout’s wires, and the second’s; segment([A, A, C, D], [C, M, M, N]); segment([B, B, C, D], [C, N, N, M]); ' +
+          '# the demand energy; s(A, B)/3 + s(C, D); ' +
+          '# never exceeds the weighted supply energy, wherever the six sit; ' +
+          '(s(A, C) + s(B, C))/2 + (s(A, M) + s(B, N))/4 + 5 (s(C, M) + s(C, N))/6 + s(D, M) + s(D, N)',
+        'geometry draggable measure',
+      ],
+      [
+        'compression: the energy quarters every block',
+        'c = 0.3; P = 1; k = 3; L_0 = 4; view(x = -1..8, y = -1..5); ' +
+          '# a block quarters the energy and adds a little, on ever fewer positions; ' +
+          'L_{n+1} = L_n/4 + c (P/k^n)^2; ' +
+          '# so it stays under a geometric bound; y = 4^(-x) (L_0 + 4 c P^2 sum[j=0..12] (4/k^2)^j); L_6',
+        'sequence slider',
+      ],
+    ],
+  ],
   [
     'geometric algebra + quaternions',
     [
@@ -1329,6 +1477,8 @@ export const COVERS: Record<string, string> = {
   'geometry (drag the points)': 'Thébault’s theorem',
   'matrices, rotations + hulls': 'deform a lattice (arrows)',
   tensors: 'Hessian: curvature glyphs',
+  'mean width + tensor prices': 'copying a shared bit: free inside the hull',
+  'routing, walks + compression': 'a lazy walk draws points to their barycentre',
   'geometric algebra + quaternions': 'quaternion Julia set (slide s)',
   'vector fields + odes (click to trace)': 'Lorenz field (3D)',
   'vector calculus': 'divergence: sources and sinks',

@@ -122,7 +122,10 @@ const signatures: Record<string, [string, string]> = {
     'cross(A, B) or cross(n)',
     'Vector cross product; cross(n) alone is the rotation generator about n, as in e^(a cross(n)) v',
   ],
-  hull: ['hull(A, B, C, …) or hull(P)', 'Convex hull of points or a point list: a filled polygon in 2D, a solid in 3D'],
+  hull: [
+    'hull(A, B, C, …) or hull(P)',
+    'Convex hull of points or a point list: a filled polygon in 2D, a solid in 3D; as a value (H = hull(P), hull(P)[k]) the tuple of its corners in order',
+  ],
   rotate: [
     'rotate(P, angle), rotate(P, angle, center), rotate(P, angle, axis) or rotate(X, M)',
     'Turn a point: about the origin or a center in 2D, about an axis in 3D; or move X by the motor M',

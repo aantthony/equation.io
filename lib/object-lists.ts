@@ -5,12 +5,13 @@ import { mapChildren } from './expr.ts';
 import { tensorNode, tensorOfNode } from './tensor.ts';
 import { flatOfNode, isPoint, pointCoords } from './pga.ts';
 import { exceedsNodes } from './size.ts';
+import { HULL_FN, HULL_TUPLE, HULL_VALUE_MAX } from './hull-value.ts';
 import { hasInterval } from './interval.ts';
 /** Lift lists in object positions before scalar geometry lowering. Existing
  * data/reduction paths get first refusal so large CSVs remain typed arrays. */
 import { type ResolveOpts, compsOf, listGetter, tensorGetter } from './defs.ts';
 import { WHOLE_EXPR_NAMES } from './complex.ts';
-import { MAP, type Expr, type FigureForm, childrenOf, compFits, freeVars, sameList } from './expr.ts';
+import { MAP, type Expr, type FigureForm, childrenOf, compFits, freeVars, sameList, unknownVariable } from './expr.ts';
 import { GEOM_STATEMENTS, lowerGeom } from './geom.ts';
 import { type Axis, axesOf, isDataScatter, lowerLists, SCALAR_REDUCTIONS, unionAxes, withAxes } from './list.ts';
 
@@ -83,6 +84,25 @@ function pushTransforms(e: Expr, rowsOf: (arg: Expr) => readonly Expr[] | null):
       return e;
   }
 }
+
+/** Calls a row's figure stays a figure through (their first argument). */
+const FIGURE_PATH = new Set(['rotate', 'hull', 'label']);
+
+/** Whether `e` reads a hull as a value: `figure` is whether e itself sits
+ *  where a row's figure does (the row, or a transform of it). */
+const holdsHullValue = (e: Expr, figure: boolean): boolean => {
+  if (e.kind === 'call') {
+    if (e.name === HULL_TUPLE || (e.name === 'hull' && !figure)) return true;
+    return e.args.some((a, k) => holdsHullValue(a, figure && k === 0 && FIGURE_PATH.has(e.name)));
+  }
+  // A restricted row's values are its figure too: {a > 0: hull(P)}.
+  if (e.kind === 'piecewise')
+    return (
+      e.cases.some(c => holdsHullValue(c.cond, false) || holdsHullValue(c.value, figure)) ||
+      (!!e.otherwise && holdsHullValue(e.otherwise, figure))
+    );
+  return childrenOf(e).some(c => holdsHullValue(c, figure && (e.kind === 'neg' || e.kind === 'bin')));
+};
 
 const holdsFigure = (e: Expr): boolean => {
   switch (e.kind) {
@@ -258,6 +278,75 @@ export function lowerObjects(e: Expr, defs: ValueDefinitions, opts: ResolveOpts 
     }
     return null;
   };
+  // hull(P) as a value — indexed, counted, handed to a function — is the
+  // tuple of its corners (lib/hull-value.ts); as a row, or a row's figure
+  // moved by a transform, it stays the figure. The points are taken whole: a
+  // list, computed or not, a figure, or points written out.
+  if (!exceedsNodes(e, 32768) && holdsHullValue(e, true)) {
+    const pointsOf = (arg: Expr): Expr[][] | null => {
+      if (arg.kind === 'call' && POINT_FIGURES.has(arg.name)) {
+        const each = arg.args.map(pointsOf);
+        return each.length && each.every(p => p) ? each.flatMap(p => p!) : null;
+      }
+      let items = (matrixRows(arg) ?? listValue(arg))?.items;
+      if (!items) {
+        try {
+          const value = lowerObjects(arg, defs, opts, true);
+          items = value.kind === 'list' ? value.items : [value];
+        } catch {
+          return null;
+        }
+      }
+      const points = tupleItems(items);
+      return points.length &&
+        points.every(p => p.kind === 'vec' && p.items.every(c => !['vec', 'list', 'data', 'lazy'].includes(c.kind)))
+        ? points.map(p => [...(p as Expr & { kind: 'vec' }).items])
+        : null;
+    };
+    const tuple = (args: readonly Expr[]): Expr => {
+      const usage = 'hull takes points of the plane: hull(A, B, C), or hull(P) for a list of points.';
+      const points: Expr[][] = [];
+      for (const arg of args) {
+        const found = pointsOf(arg);
+        if (!found) {
+          // A name nothing defines is the likelier slip than a wrong shape.
+          const unknown =
+            arg.kind === 'var' &&
+            opts.documentNames &&
+            !opts.documentNames.has(arg.name) &&
+            !['x', 'y', 'z', 't', 'u', 'v', 'w', 'i', 'e', 'pi'].includes(arg.name);
+          throw new Error(unknown ? unknownVariable(arg.name) : usage);
+        }
+        points.push(...found);
+      }
+      if (!points.length) throw new Error(usage);
+      if (points.some(p => p.length !== 2))
+        throw new Error('The corners of a hull are read in the plane; in space, hull(P) is a row of its own.');
+      if (points.length > HULL_VALUE_MAX)
+        throw new Error(`The corners of a hull are read from at most ${HULL_VALUE_MAX} points (got ${points.length}).`);
+      const flat = points.flat();
+      const num = (value: number): Expr => ({ kind: 'num', value });
+      return {
+        kind: 'vec',
+        items: points.map((_, k): Expr => ({
+          kind: 'vec',
+          items: [0, 1].map((c): Expr => ({ kind: 'call', name: HULL_FN, args: [num(k), num(c), ...flat] })),
+        })),
+      };
+    };
+    const write = (n: Expr, figure: boolean): Expr => {
+      if (!holdsHullValue(n, figure)) return n;
+      if (n.kind === 'call' && (n.name === HULL_TUPLE || (n.name === 'hull' && !figure)))
+        return tuple(n.args.map(a => write(a, false)));
+      if (n.kind === 'call')
+        return { ...n, args: n.args.map((a, k) => write(a, figure && k === 0 && FIGURE_PATH.has(n.name))) };
+      return mapChildren(n, c => write(c, figure && (n.kind === 'neg' || n.kind === 'bin')));
+    };
+    // Asked for by the resolver (lib/defs.ts): the tuple as written, for a
+    // function's parameter to index.
+    if (e.kind === 'call' && e.name === HULL_TUPLE) return tuple(e.args.map(a => write(a, false)));
+    e = write(e, true);
+  }
   // A transformed figure. A list in the TRANSFORM is one figure per element —
   // e^(th J) hull(P) is a rosette of hulls, not the hull of every copy — so
   // those expand first, around the figure; then the transform moves inside.
@@ -662,8 +751,21 @@ export function lowerObjects(e: Expr, defs: ValueDefinitions, opts: ResolveOpts 
           if (
             SCALAR_REDUCTIONS.has(node.name) ||
             ((node.name === 'min' || node.name === 'max') && node.args.length === 1)
-          )
-            return node;
+          ) {
+            // Its argument may still be point-list arithmetic that only this
+            // expansion reads, the lengths of a graph's edges
+            // |X[A.x] - X[A.y]|: lowered here, on its own, to the list of
+            // numbers the reduction takes.
+            if (node.args.length !== 1) return node;
+            try {
+              const low = lowerObjects(node.args[0], defs, opts);
+              if (low.kind !== 'list' || low.items.some(it => it.kind === 'vec')) return node;
+              mapArgs = true;
+              return { ...node, args: [low] };
+            } catch {
+              return node;
+            }
+          }
           // A function applied per member ([map]) is list lowering's to run:
           // its body's lists are its own, and a member that is a list or tuple
           // collects there (lowerMap). An argument that is point-list
