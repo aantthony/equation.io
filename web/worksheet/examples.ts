@@ -7,6 +7,25 @@ export interface SheetExample {
 
 export const SHEET_EXAMPLES: SheetExample[] = [
   {
+    id: 'lesson',
+    title: 'Lesson',
+    rows: [
+      '## What does rank mean?',
+      '# You: I keep hearing about the rank of a matrix. What does it actually measure?',
+      '# Claude: Rank counts how many independent directions a matrix keeps. Here is a 2×2 matrix whose second row you control. The figure shows where it sends the unit square.',
+      'k = clamp(2, 0, 4)',
+      'A = ((1, 2), (k, 4))',
+      'action(A)',
+      'view(x = -1..4, y = -1..7, ratio = 0.5)',
+      '# Claude: Look at the figure. The square has been squashed flat onto a line. Try a question before you drag k.',
+      'quiz("What is rank(A) right now?", rank(A), [0, 1, 2])',
+      'quiz("And det(A), the signed area of the image?", det(A), [0, 2, 4])',
+      '# Claude: Now drag k away from 2. The square opens up into a parallelogram, and the rank jumps back to 2.',
+      'rank(A)',
+      'det(A)',
+    ],
+  },
+  {
     id: 'linear-algebra',
     title: 'Linear algebra',
     rows: [

@@ -27,6 +27,40 @@ const figures = new Map<number, HTMLIFrameElement>();
 /** Kinds that only read out: they never reach a figure. */
 const READOUT_ONLY = new Set(['value', 'tuple', 'note']);
 
+/** Mock: `quiz("question", answer, [choices])`. The engine evaluates the answer. */
+interface Quiz {
+  question: string;
+  answer: string;
+  choices: string[];
+}
+function topSplit(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0,
+    quote = false,
+    start = 0;
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k];
+    if (c === '"') quote = !quote;
+    else if (quote) continue;
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) depth--;
+    else if (c === ',' && depth === 0) {
+      out.push(text.slice(start, k).trim());
+      start = k + 1;
+    }
+  }
+  out.push(text.slice(start).trim());
+  return out;
+}
+function parseQuiz(text: string): Quiz | null {
+  const m = /^\s*quiz\((.*)\)\s*$/.exec(text);
+  if (!m) return null;
+  const [q, answer, list] = topSplit(m[1]);
+  if (!q || !answer || !list) return null;
+  return { question: q.replace(/^"|"$/g, ''), answer, choices: topSplit(list.replace(/^\[|\]$/g, '')) };
+}
+const picked = new Map<number, string>();
+
 interface Evaluated {
   analysis: Analysis | null;
   facts: SheetRowFacts[];
@@ -41,7 +75,10 @@ function evaluateSheet(texts: string[]): Evaluated {
   const defValue = new Map<number, string>();
   let analysis: Analysis;
   try {
-    analysis = analyzeRows(texts, { readouts: true });
+    analysis = analyzeRows(
+      texts.map(t => parseQuiz(t)?.answer ?? t),
+      { readouts: true },
+    );
   } catch (e) {
     return {
       analysis: null,
@@ -74,6 +111,7 @@ function evaluateSheet(texts: string[]): Evaluated {
     }
   }
   const facts = analysis.rows.map((row, i): SheetRowFacts => {
+    if (parseQuiz(texts[i])) return { draws: false, definition: false };
     if (row.comment || isDivider(texts[i])) return { draws: false, definition: false };
     if (row.def) {
       const point = row.def.kind === 'const' && analysis.defs.points.has(row.def.name);
@@ -183,6 +221,13 @@ function build(cells: SheetCell[]): void {
     }
     const row = cell.row;
     if (cell.kind === 'heading' || cell.kind === 'prose') {
+      const who = cell.kind === 'prose' ? /^(Claude|You):\s*/.exec(cell.text) : null;
+      if (who) {
+        const bubble = el('div', `chat ${who[1] === 'You' ? 'me' : 'ai'}`);
+        bubble.append(el('span', 'who', who[1]), el('p', 'said', cell.text.slice(who[0].length)));
+        sheet.append(bubble);
+        continue;
+      }
       const node = el(cell.kind === 'heading' ? 'h1' : 'p', cell.kind);
       node.contentEditable = 'plaintext-only';
       node.spellcheck = true;
@@ -274,6 +319,39 @@ function update(cells: SheetCell[], evaluated: Evaluated): void {
       delete ctl.dataset.key;
       wrap.classList.add('has-error');
       out.append(el('span', 'error', info.error));
+      continue;
+    }
+    const quiz = parseQuiz(rows[i]);
+    if (quiz) {
+      wrap.classList.add('quiz');
+      const truth = (info.info ?? '').replace(/^[=≈]\s*/, '');
+      const box = el('div', 'qbox');
+      box.append(el('p', 'qq', quiz.question));
+      const opts = el('div', 'opts');
+      for (const c of quiz.choices) {
+        const b = el('button', 'opt', c);
+        b.type = 'button';
+        const chosen = picked.get(i) === c;
+        if (chosen) b.classList.add(Number(c) === Number(truth) ? 'right' : 'wrong');
+        b.addEventListener('click', () => {
+          picked.set(i, c);
+          render();
+        });
+        opts.append(b);
+      }
+      box.append(opts);
+      const p = picked.get(i);
+      if (p !== undefined)
+        box.append(
+          el(
+            'p',
+            'verdict',
+            Number(p) === Number(truth)
+              ? `Correct. equation.io computed ${quiz.answer} = ${truth}.`
+              : `Not quite. Drag the slider and look again.`,
+          ),
+        );
+      out.append(box);
       continue;
     }
     const slider = evaluated.sliders.get(i);

@@ -343,3 +343,84 @@ code,
     height: 300px;
   }
 }
+
+/* Mock: chat turns and quiz cells */
+.chat {
+  display: grid;
+  gap: 2px;
+  margin: 14px 0;
+  max-width: 620px;
+  padding: 10px 14px;
+  border-radius: 12px;
+}
+.chat .who {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.chat .said {
+  margin: 0;
+}
+.chat.ai {
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.chat.me {
+  margin-left: auto;
+  background: var(--paper);
+  border: 1px solid var(--line-2);
+}
+.quiz .src {
+  display: none;
+}
+.quiz .gutter::before {
+  content: '?';
+  font-weight: 700;
+  color: var(--accent);
+}
+.quiz .out {
+  padding: 0;
+}
+.qbox {
+  width: 100%;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--paper);
+  padding: 12px 14px;
+}
+.qq {
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+.opts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.opt {
+  font:
+    15px 'JetBrains Mono Variable',
+    monospace;
+  min-width: 56px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+}
+.opt.right {
+  border-color: #2f8a46;
+  background: rgba(47, 138, 70, 0.12);
+  color: #2f8a46;
+}
+.opt.wrong {
+  border-color: var(--error);
+  background: var(--error-soft);
+  color: var(--error);
+}
+.verdict {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
