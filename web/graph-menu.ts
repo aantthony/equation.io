@@ -1,6 +1,8 @@
 /** Keyboard hints and bindings for actions on the graph or in its context menu. */
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 const shortcuts = {
+  Undo: mac ? '⌘Z' : 'Ctrl+Z',
+  Redo: mac ? '⇧⌘Z' : 'Ctrl+Shift+Z',
   p: 'P',
   s: 'S',
   l: 'L',
@@ -19,6 +21,20 @@ const shortcuts = {
 };
 
 type Shortcut = keyof typeof shortcuts;
+
+const ariaKeys: Partial<Record<Shortcut, string>> = {
+  Undo: 'Meta+Z Control+Z',
+  Redo: 'Meta+Shift+Z Control+Shift+Z Control+Y Meta+Y',
+  '+': 'Shift+= =',
+  Delete: 'Delete Backspace',
+};
+
+export function historyKey(e: KeyboardEvent): 'Undo' | 'Redo' | undefined {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+  const key = e.key.toLowerCase();
+  if (key === 'z') return e.shiftKey ? 'Redo' : 'Undo';
+  if (key === 'y' && !e.shiftKey) return 'Redo';
+}
 
 export interface GraphAction {
   shortcut?: Shortcut;
@@ -40,7 +56,8 @@ interface Submenu {
 export type GraphItem = GraphAction | Submenu;
 
 function shortcutKey(e: KeyboardEvent): Shortcut | undefined {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (e.ctrlKey || e.metaKey) return historyKey(e);
+  if (e.altKey || e.isComposing) return;
   let key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (e.shiftKey && key !== '+') key = 'Shift+' + key;
   if (key === '=') key = '+';
@@ -241,10 +258,7 @@ export function graphMenu(canvas: HTMLCanvasElement) {
           const kbd = document.createElement('kbd');
           kbd.textContent = shortcuts[key];
           kbd.setAttribute('aria-hidden', 'true');
-          button.setAttribute(
-            'aria-keyshortcuts',
-            key === '+' ? 'Shift+= =' : key === 'Delete' ? 'Delete Backspace' : key,
-          );
+          button.setAttribute('aria-keyshortcuts', ariaKeys[key] ?? key);
           button.append(kbd);
         }
         button.addEventListener('click', () => choose(action));

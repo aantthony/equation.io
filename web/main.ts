@@ -113,7 +113,7 @@ import { assignColors, takesColor } from '../lib/palette.ts';
 import { type SurfaceMap, surfacePoint, surfaceMapping } from '../lib/surface-map.ts';
 import { raySurface, surfacePixel, onSurface } from '../lib/surface-pick.ts';
 import { initPanelResize } from './panel-resize.ts';
-import { graphMenu, type GraphAction, type GraphItem } from './graph-menu.ts';
+import { graphMenu, historyKey, type GraphAction, type GraphItem } from './graph-menu.ts';
 import { construction, type Anchor, type Shape } from './construction.ts';
 import { initPanelSwipe } from './panel-swipe.ts';
 import { theme, initTheme, onThemeChange, toggleTheme } from './theme.ts';
@@ -812,20 +812,25 @@ export function pushUndo(key: string | null, caret: Snapshot['caret'] = caretPos
     coalesce.time = now;
     return;
   }
-  undoStack.push(takeSnapshot(caret));
+  recordUndo(takeSnapshot(caret), key);
+}
+
+function recordUndo(snapshot: Snapshot, key: string | null) {
+  undoStack.push(snapshot);
   if (undoStack.length > UNDO_LIMIT) undoStack.shift();
   redoStack.length = 0;
-  coalesce = key ? { key, time: now } : null;
+  coalesce = key ? { key, time: performance.now() } : null;
 }
 
 function restorePanel(p: Panel, saved: PanelState, layoutChanged: boolean) {
   Object.assign(p.view, { ratio: 1 }, saved.view);
   p.appliedViewText = null;
-  if (layoutChanged) {
+  // A menu command can move a camera even without a camera(…) row.
+  if (layoutChanged || p.appliedCameraText === null) {
     Object.assign(p.camera, saved.camera);
     p.appliedCameraText = null;
-    p.drops.splice(0, p.drops.length, ...saved.drops);
   }
+  if (layoutChanged) p.drops.splice(0, p.drops.length, ...saved.drops);
 }
 
 function restoreSnapshot(s: Snapshot) {
@@ -1819,19 +1824,13 @@ listEl.addEventListener('input', e => {
 // Alt+arrows move rows (with Shift: duplicate), Cmd+Shift+K deletes rows,
 // Cmd+(Shift+)Enter opens a row below/above, Cmd+Alt+brackets fold groups.
 function historyShortcut(e: KeyboardEvent) {
-  const mod = e.metaKey || e.ctrlKey;
-  if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
-    e.preventDefault();
-    if (e.shiftKey) doRedo();
-    else doUndo();
-    return true;
-  }
-  if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'y') {
-    e.preventDefault();
-    doRedo();
-    return true;
-  }
-  return false;
+  const key = historyKey(e);
+  if (!key) return false;
+  e.preventDefault();
+  flushViewportWriteback();
+  if (key === 'Undo') doUndo();
+  else doRedo();
+  return true;
 }
 canvas.addEventListener('keydown', historyShortcut);
 listEl.addEventListener('keydown', e => {
@@ -3079,11 +3078,21 @@ function graphActions(x: number, y: number, key?: GraphAction['shortcut']): Grap
     label,
     disabled: p.locked,
     run: () => {
+      // Capture the live window before moving it, even without a view row.
+      // A reset that changes nothing should leave Redo available.
+      const before = takeSnapshot(caretPos());
+      const saved = before.panels[panels.indexOf(p)];
       withPanel(p, change);
-      scheduleViewportWriteback(true, p);
+      if (p.mode === '3d') {
+        if (cameraKey(p.camera) === cameraKey(saved.camera)) return;
+      } else {
+        const { cx, cy, upp, ratio = 1 } = saved.view;
+        if (cx === p.view.cx && cy === p.view.cy && upp === p.view.upp && ratio === (p.view.ratio ?? 1)) return;
+      }
+      recordUndo(before, null);
+      scheduleViewportWriteback(false, p);
       flushViewportWriteback();
       flushUrl();
-      coalesce = null;
       requestRender();
     },
   });
@@ -3099,6 +3108,10 @@ function graphActions(x: number, y: number, key?: GraphAction['shortcut']): Grap
       ? pickPoint(x, y)
       : undefined;
   return [
+    [
+      { label: 'Undo', shortcut: 'Undo', disabled: !undoStack.length, run: doUndo },
+      { label: 'Redo', shortcut: 'Redo', disabled: !redoStack.length, run: doRedo },
+    ],
     point ? [pointAction(p, point)] : [],
     point && canDraw() ? drawing.actions(point) : [],
     [

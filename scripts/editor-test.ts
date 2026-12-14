@@ -141,6 +141,75 @@ await scenario('graph menu edits points and grids in place', async () => {
   );
 });
 
+await scenario('the graph menu shares undo and redo with the editor', async () => {
+  await load(page, ['a = 1']);
+  const undo = graphItem('Undo');
+  const redo = graphItem('Redo');
+  await rightClick(700, 250);
+  check('Undo and Redo start disabled', (await undo.isDisabled()) && (await redo.isDisabled()));
+  const mac = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
+  check(
+    'history shortcuts match the platform',
+    (await undo.locator('kbd').textContent()) === (mac ? '⌘Z' : 'Ctrl+Z') &&
+      (await redo.locator('kbd').textContent()) === (mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'),
+  );
+  await graphItem('Add Point').click();
+  const point = (await rowTexts(page))[1];
+  await rightClick(700, 250);
+  check('an edit enables only Undo', (await undo.isEnabled()) && (await redo.isDisabled()));
+  await undo.click();
+  check('menu Undo removes the point', (await graphMenu.isHidden()) && (await rowTexts(page)).length === 1);
+  await rightClick(700, 250);
+  check('undoing the first edit enables only Redo', (await undo.isDisabled()) && (await redo.isEnabled()));
+  await redo.click();
+  check('menu Redo restores the point', !!point && (await rowTexts(page))[1] === point);
+  await rightClick(700, 250, 'Split Viewport');
+  await page.keyboard.press('ControlOrMeta+z');
+  check('Undo works inside a submenu', (await graphMenu.isHidden()) && (await rowTexts(page)).length === 1);
+  await rightClick(700, 250);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  check('Redo works with the menu open', (await graphMenu.isHidden()) && (await rowTexts(page))[1] === point);
+  await page.keyboard.press('ControlOrMeta+z');
+  await rightClick(700, 250, 'Axes');
+  await rightClick(700, 250);
+  check('a different edit clears Redo', await redo.isDisabled());
+  await page.keyboard.press('Escape');
+  await caretTo(page, 0, 5);
+  await page.keyboard.type('2');
+  await rightClick(700, 250, 'Undo');
+  check('menu Undo also reverses typing in the editor', (await rowTexts(page))[0] === 'a = 1');
+  await page.keyboard.press('Control+y');
+  check('Ctrl+Y redoes the same edit', (await rowTexts(page))[0] === 'a = 12');
+});
+
+await scenario('undo a menu zoom without a written view or camera', async () => {
+  await load(page, ['a = 1', '--- right', '(1, 2, 3)']);
+  const state = () =>
+    page.evaluate(() => {
+      const [left, right] = (window as any).__eq.panels;
+      return { scale: left.view.upp, radius: right.camera.radius };
+    });
+  const initial = await state();
+  await rightClick(400, 350, 'Zoom In');
+  await rightClick(750, 350, 'Zoom Out');
+  await rightClick(400, 350, 'Undo');
+  const one = await state();
+  check(
+    'Undo targets the last action across viewports',
+    one.scale === initial.scale / 2 && one.radius === initial.radius,
+  );
+  await rightClick(750, 350, 'Undo');
+  check('Undo restores the original 2D zoom', (await state()).scale === initial.scale);
+  await rightClick(400, 350, 'Reset Center');
+  await rightClick(750, 350, 'Redo');
+  await rightClick(750, 350, 'Redo');
+  const both = await state();
+  check(
+    'an unchanged reset preserves both redo steps',
+    both.scale === initial.scale / 2 && both.radius === initial.radius * 2,
+  );
+});
+
 await scenario('graph shortcuts target the pointer and leave the editor alone', async () => {
   await load(page, ['a = 1', 'view(x = -5..5, ratio = 2)']);
   await page.mouse.click(700, 250);

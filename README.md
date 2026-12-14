@@ -316,6 +316,10 @@ With the graph focused, Shift+F10 opens the menu at the panel center.
 Use the arrow keys and Enter to choose. Right opens a submenu, and
 Left or Escape returns to its parent.
 
+**Undo** and **Redo** at the top of the menu use the same history as
+the equation editor, across all panels. Use ⌘Z and ⇧⌘Z on Mac, or
+Ctrl+Z and Ctrl+Shift+Z on Windows and Linux. Ctrl+Y also redoes an edit.
+
 **Split Viewport** creates an independent panel to the right or below.
 On 2D graphs, choose **Split Below, Share X** to align stacked plots,
 **Split Right, Share Y** to align side-by-side plots, or share both axes
