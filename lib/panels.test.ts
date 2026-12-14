@@ -28,6 +28,7 @@ describe('divider rows', () => {
     expect(parseDividerRow('--- shared xy')?.shared).toEqual({ x: true, y: true });
     expect(parseDividerRow('--- top')?.place).toBe('above');
     expect(parseDividerRow('--- bottom')?.place).toBe('below');
+    expect(parseDividerRow('--- panel 1, below')).toEqual({ kind: 'split', panel: 1, place: 'below' });
   });
 
   it('reads insets with a corner, defaulting to the top right', () => {
@@ -45,6 +46,7 @@ describe('divider rows', () => {
   it('leaves negations as math', () => {
     expect(parseDividerRow('---x')).toBeNull();
     expect(parseDividerRow('--- x')).toBeNull();
+    expect(parseDividerRow('--- panel')).toBeNull();
     expect(parseDividerRow('---3')).toBeNull();
     expect(parseDividerRow('y = ---x')).toBeNull();
     expect(parseDividerRow('--')).toBeNull();
@@ -143,6 +145,18 @@ describe('layout', () => {
     expect(panels[2].rect).toEqual({ x: 500, y: 0, w: 500, h: 600 });
   });
 
+  it('can split an earlier tile without moving the others, then split the new tile', () => {
+    const panels = layout(['--- right', '--- below, panel 1, shared x', '--- right']);
+    expect(panels.map(p => p.rect)).toEqual([
+      { x: 0, y: 0, w: 500, h: 300 },
+      { x: 500, y: 0, w: 500, h: 600 },
+      { x: 0, y: 300, w: 250, h: 300 },
+      { x: 250, y: 300, w: 250, h: 300 },
+    ]);
+    expect(linkRoot(panels, 2, 'x')).toBe(0);
+    expect(panels[3].host).toBe(2);
+  });
+
   it('finds the panel under a point, insets first', () => {
     const panels = layout(['--- right', '--- inset top-left 50%'], 1000, 600);
     expect(panelAt(panels, 100, 100)).toBe(0);
@@ -201,6 +215,14 @@ describe('panels in a document', () => {
     const a = analyzeRows(Array(9).fill('---'));
     expect(a.rows[6].error).toBeUndefined();
     expect(a.rows[7].error).toMatch(/at most 8 panels/);
+  });
+
+  it('only targets existing tiles, counting insets in document order', () => {
+    const a = analyzeRows(['--- inset', '--- right', '--- below, panel 3', '--- right, panel 2', '--- below, panel 9']);
+    expect(a.rows[2].error).toBeUndefined();
+    expect(a.rows[3].error).toMatch(/earlier tiled panel/);
+    expect(a.rows[4].error).toMatch(/earlier tiled panel/);
+    expect(() => parseDividerRow('--- below, panel 0')).toThrow(/panel number/);
   });
 });
 

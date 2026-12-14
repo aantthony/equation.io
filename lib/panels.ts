@@ -12,10 +12,11 @@
  *
  * A bare `---` splits along the longer side, so a two-panel graph sits side
  * by side on a wide screen and stacked on a phone. Splits tile: each one
- * divides the most recent tiled panel (the tmux rule), so a 3D scene on the
+ * divides the most recent tiled panel by default, so a 3D scene on the
  * left with two 2D panels stacked on its right is `--- right 40%` then
- * `--- below`. Insets float over the most recent tiled panel and are placed
- * after tiling, against that panel's final box.
+ * `--- below`. `--- below, panel 1` would split the left panel instead.
+ * Insets float over their host panel and are placed after tiling, against
+ * that panel's final box.
  *
  * `shared x` keeps the panel's x axis locked to the one it split from —
  * same center and scale, so stacked panels line up column for column, and
@@ -30,6 +31,8 @@ export interface SplitSpec {
   kind: 'split';
   /** Where the new panel goes; undefined splits along the longer side. */
   place?: SplitPlace;
+  /** Explicit host, numbered from 1 in document order (including insets). */
+  panel?: number;
   corner?: InsetCorner;
   /** The new panel's share of the panel it splits (or, for an inset, of its host's width and height). */
   size?: number;
@@ -72,7 +75,10 @@ export function parseDividerRow(text: string): SplitSpec | null {
     .toLowerCase()
     .split(/[\s,]+/)
     .filter(Boolean);
-  if (tokens.length && !WORDS.has(tokens[0]) && !SIZE_RE.test(tokens[0]) && !CORNER_RE.test(tokens[0])) return null;
+  // A bare "panel" can still be a variable under negation.
+  const numbered = tokens[0] === 'panel' && /^\d+$/.test(tokens[1] ?? '');
+  if (tokens.length && !numbered && !WORDS.has(tokens[0]) && !SIZE_RE.test(tokens[0]) && !CORNER_RE.test(tokens[0]))
+    return null;
   const spec: SplitSpec = { kind: 'split' };
   let vertical: 'top' | 'bottom' | undefined;
   let horizontal: 'left' | 'right' | undefined;
@@ -108,6 +114,10 @@ export function parseDividerRow(text: string): SplitSpec | null {
         throw new Error('shared names the axes the panels share: shared x, shared y.');
       spec.shared ??= {};
       while (axes.test(tokens[i + 1] ?? '')) for (const axis of tokens[++i]) spec.shared[axis as 'x' | 'y'] = true;
+    } else if (tok === 'panel') {
+      if (spec.panel !== undefined) throw new Error('A divider names its panel twice.');
+      if (!/^[1-9]\d*$/.test(tokens[i + 1] ?? '')) throw new Error('Give the panel number, like --- below, panel 1.');
+      spec.panel = Number(tokens[++i]);
     } else throw new Error(`"${tok}" is not a divider option. ${DIVIDER_USAGE}`);
   }
   if (inset) {
@@ -214,11 +224,13 @@ export function layoutPanels(splits: readonly SplitSpec[], w: number, h: number,
   let tile = 0;
   for (const s of splits) {
     const shared = { x: !!s.shared?.x, y: !!s.shared?.y };
+    const target = s.panel === undefined ? tile : s.panel - 1;
+    const hostIndex = out[target] && !out[target].inset ? target : tile;
     if (s.place === 'inset') {
-      out.push({ rect: { x: 0, y: 0, w: 0, h: 0 }, host: tile, inset: true, shared });
+      out.push({ rect: { x: 0, y: 0, w: 0, h: 0 }, host: hostIndex, inset: true, shared });
       continue;
     }
-    const region = out[tile].rect;
+    const region = out[hostIndex].rect;
     const place = s.place ?? (region.w >= region.h ? 'right' : 'below');
     const f = s.size ?? 0.5;
     const across = place === 'right' || place === 'left';
@@ -238,8 +250,8 @@ export function layoutPanels(splits: readonly SplitSpec[], w: number, h: number,
       if (place === 'below') rect.y = region.y + rest;
       else host.y = region.y + size;
     }
-    out[tile].rect = host;
-    out.push({ rect, host: tile, inset: false, shared });
+    out[hostIndex].rect = host;
+    out.push({ rect, host: hostIndex, inset: false, shared });
     tile = out.length - 1;
   }
   splits.forEach((s, k) => {

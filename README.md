@@ -307,14 +307,31 @@ one undoable text edit. Comments and quoted strings do not trigger suggestions.
   potentials draw electrostatics directly. `re`/`im`/`arg`/`abs`/`conj` bring
   values back to ℝ, e.g. `im(ln(w)) = 1` plots as an ordinary implicit curve
 
-Equations persist in the URL hash. Drag to pan/orbit, wheel to zoom,
-right-drag (or shift) to pan in 3D, click a color dot to cycle colors. Points
-and dropped ODE seeds highlight under the cursor and drag with it. The
-equations panel is a corner-pinned card: flick it — touch anywhere on it, or
-drag the grip strip along its top edge with a mouse — to send it to any
-corner, or throw it past any edge to clear the view entirely; it tracks the
-pointer and leaves along the throw. The `y=` chip left behind brings it back
-(tap it, or drag it to pull the panel in), and the chosen corner sticks.
+Equations persist in the URL. Drag to pan or orbit, scroll to zoom, and
+Shift-drag to pan in 3D. Click a color dot to cycle colors.
+Points and dropped ODE seeds highlight under the cursor and drag with it.
+
+Right-click the graph to open its menu. A right-drag cancels the click.
+With the graph focused, Shift+F10 opens the menu at the panel center.
+Use the arrow keys and Enter to choose, or Escape to close.
+
+Graph shortcuts work directly on the graph and in the menu. They apply
+to the panel under the pointer. Each panel has one selected grid mode.
+
+| Keys | Action |
+| --- | --- |
+| `G` / `A` / `N` | Select Grid, Axes, or None |
+| `+` / `−` | Zoom in or out |
+| `0` | Reset the center |
+| `1` | Normalise the 2D scale to equal axis units |
+| `R` | Reset the 3D camera |
+| `P` | Add a point at the pointer, on the reference plane (`z = 0`) in 3D or on the surface in an `on(…)` panel |
+| Delete or Backspace | Delete the individual point under the pointer |
+| Shift+→ / Shift+↓ | Split the panel to the right or below |
+
+Flick the equations panel to any corner or past an edge to hide it. Use
+touch anywhere on the panel, or drag the top grip with a mouse. Tap or
+drag the `y=` chip to bring it back. The panel remembers its corner.
 
 `worker/` — the Cloudflare Worker entry: serves the built app and handles
 `/api/*` routes.

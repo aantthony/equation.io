@@ -355,6 +355,8 @@ export interface Panel {
   locked: boolean;
   /** The panel's grid(…) row, if any. */
   grid?: GridRowSpec;
+  /** The grid actually drawn, including the default for graphs. */
+  gridMode: 'on' | 'off' | 'axes';
   /** Row texts last applied to the live view/camera (see applyViewportRows). */
   appliedViewText: string | null;
   appliedCameraText: string | null;
@@ -365,6 +367,9 @@ export interface Panel {
   /** What the pointer can grab, in math coords (x and y on a surface);
    *  rebuilt by every 2D or surface frame. */
   grabs: Grabbable[];
+  /** Standalone point rows, including pinned ones, at their last drawn
+   *  positions (mapped screen coordinates in 2D, world coordinates in 3D). */
+  pointRows: Array<{ row: Equation; pos: number[] }>;
   /** The dots a surface panel carries onto its surface, in x and y, for
    *  hover; rebuilt by every frame. */
   surfaceDots: SurfaceDot[];
@@ -391,11 +396,13 @@ function makePanel(key: number): Panel {
     mode: '2d',
     lattice: null,
     locked: false,
+    gridMode: 'on',
     appliedViewText: null,
     appliedCameraText: null,
     spin: 0,
     drops: [],
     grabs: [],
+    pointRows: [],
     surfaceDots: [],
     fresh: true,
   };
@@ -624,6 +631,12 @@ export function cancelRender() {
   renderFrame = 0;
   renderTimer = null;
   renderQueued = false;
+}
+/** Finish a pending frame before picking from its layout and point positions. */
+export function flushRender() {
+  if (!renderQueued) return;
+  cancelRender();
+  render();
 }
 export function requestRender() {
   if (renderQueued || app.rendererDisposed || pausedAt !== null) return;

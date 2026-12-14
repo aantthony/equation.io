@@ -88,6 +88,188 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
 
+const graphMenu = page.getByRole('menu', { name: 'Graph actions' });
+const gridModes = graphMenu.getByRole('group', { name: 'Grid mode' });
+const gridOption = (name: string) => gridModes.getByRole('menuitemradio', { name });
+const graphItem = (name: string) => graphMenu.getByRole('menuitem', { name }).or(gridOption(name));
+const selectedGrid = async (name: string) =>
+  (await gridModes.getByRole('menuitemradio', { checked: true }).count()) === 1 && (await gridOption(name).isChecked());
+async function rightClick(x: number, y: number, action?: string) {
+  await page.mouse.click(x, y, { button: 'right' });
+  await graphMenu.waitFor({ timeout: 2000 });
+  if (action) {
+    if (!(await graphItem(action).count()))
+      throw new Error(`Missing ${action} at (${x}, ${y}) in ${await graphMenu.textContent()}`);
+    await graphItem(action).click({ timeout: 2000 });
+  }
+}
+
+await scenario('graph menu edits points and grids in place', async () => {
+  const grid = 'grid(x, y) # guide';
+  await load(page, ['a = 1', 'view(x = -5..5, ratio = 2)', grid, 'A = (a + 1, sin(0))']);
+  await rightClick(700, 250, 'Add point');
+  check('point uses the clicked position and axis ratio', (await rowTexts(page)).at(-1) === '(2, 0.5)');
+  check('added point is in the share URL', decodeURIComponent(page.url()).endsWith('(2, 0.5)'));
+  await rightClick(700, 250, 'Delete point');
+  check('deleting the new point leaves the other rows alone', (await rowTexts(page)).length === 4);
+  await page.keyboard.press('ControlOrMeta+z');
+  check('undo works immediately after a menu edit', (await rowTexts(page)).at(-1) === '(2, 0.5)');
+  await rightClick(700, 350, 'Delete point');
+  check('a pinned named point can also be deleted', !(await rowTexts(page)).some(s => s?.startsWith('A =')));
+  await rightClick(700, 350);
+  check('custom grid selects Grid alone', await selectedGrid('Grid'));
+  await gridOption('Grid').click();
+  check('selecting the active mode keeps the custom grid', (await rowTexts(page))[2] === grid);
+  await rightClick(700, 350, 'None');
+  check('None hides the grid and preserves the note', (await rowTexts(page))[2] === 'grid(off) # guide');
+  await rightClick(700, 350);
+  check('hidden grid selects None alone', await selectedGrid('None'));
+  await page.keyboard.press('g');
+  check(
+    'G restores the custom grid without adding a duplicate',
+    (await rowTexts(page))[2] === grid && (await rowTexts(page)).length === 4,
+  );
+});
+
+await scenario('graph shortcuts target the pointer and leave the editor alone', async () => {
+  await load(page, ['a = 1', 'view(x = -5..5, ratio = 2)']);
+  await page.mouse.click(700, 250);
+  await page.keyboard.press('p');
+  check('P adds a point under the pointer', (await rowTexts(page)).at(-1) === '(2, 0.5)');
+  await page.keyboard.press('Delete');
+  check('Delete removes the point under the pointer', (await rowTexts(page)).length === 2);
+  await page.keyboard.press('+');
+  const view = () => page.evaluate(() => (window as any).__eq.panels[0].view);
+  check('plus zooms at the pointer', (await view()).cx === 1 && (await view()).upp === 0.005);
+  await page.keyboard.press('-');
+  check('minus keeps the same anchor', (await view()).cx === 0 && (await view()).upp === 0.01);
+  await page.keyboard.press('=');
+  await page.keyboard.press('0');
+  await page.keyboard.press('1');
+  check('0 and 1 reset the center and scale', (await view()).cx === 0 && (await view()).ratio === 1);
+  await page.keyboard.press('a');
+  await rightClick(700, 250);
+  check('A selects Axes alone', await selectedGrid('Axes'));
+  await page.keyboard.press('a');
+  check('repeating A keeps the axes visible', (await rowTexts(page)).at(-1) === 'grid(axes)');
+  await page.keyboard.press('n');
+  await rightClick(700, 250);
+  check('N selects None alone', await selectedGrid('None'));
+  await page.keyboard.press('n');
+  await page.keyboard.press('ControlOrMeta+z');
+  check('reselecting None adds no undo step', (await rowTexts(page)).at(-1) === 'grid(axes)');
+  await rightClick(700, 250);
+  check('the menu displays the key for zoom', (await graphItem('Zoom In').locator('kbd').innerText()) === '+');
+  await page.keyboard.press('Shift+ArrowRight');
+  check('split shortcut works in the menu', (await rowTexts(page)).at(-2) === '--- right');
+  await page.keyboard.type('gap01');
+  check('typing shortcut keys in the editor does not trigger graph actions', (await rowTexts(page)).at(-1) === 'gap01');
+  await page.mouse.move(750, 350);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(450, 450, { steps: 4 });
+  await page.mouse.up({ button: 'right' });
+  check(
+    'right-drag across 2D panels leaves the view alone',
+    (await graphMenu.isHidden()) && (await page.evaluate(() => (window as any).__eq.panels[1].view.cx === 0)),
+  );
+});
+
+await scenario('graph menu acts on the clicked viewport', async () => {
+  await load(page, ['a = 1', 'view(x = -4..6, ratio = 2)']);
+  await rightClick(700, 350, 'Zoom in');
+  const view = () => page.evaluate(() => (window as any).__eq.panels[0].view);
+  const zoomed = await view();
+  check('zoom in anchors the clicked coordinate', zoomed.cx === 2 && zoomed.upp === 0.005 && zoomed.ratio === 2);
+  await rightClick(700, 350, 'Zoom out');
+  check('zoom out reverses zoom in', (await view()).cx === 1 && (await view()).upp === 0.01);
+  await rightClick(700, 350, 'Reset center');
+  check('reset center keeps scale', (await view()).cx === 0 && (await view()).ratio === 2);
+  await rightClick(700, 350, 'Normalise scale');
+  check(
+    'normalise restores equal units in the view row',
+    (await view()).ratio === 1 && !(await rowTexts(page))[1]?.includes('ratio'),
+  );
+  await rightClick(700, 350, 'Split right');
+  await page.keyboard.type('y = x');
+  check('split makes an editable new viewport', (await rowTexts(page)).slice(-2).join(';') === '--- right;y = x');
+  await rightClick(750, 350, 'Axes');
+  await rightClick(400, 350, 'Add point');
+  const rows = await rowTexts(page);
+  check(
+    'row edits stay on their side of the divider',
+    rows.slice(-4).join(';') === '(1.5, 0);--- right;y = x;grid(axes)',
+    String(rows),
+  );
+  await rightClick(400, 350, 'Split below');
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__eq?.panels.length === 3, undefined, { timeout: 3000 });
+  const boxes = await page.evaluate(() => (window as any).__eq.panels.map((p: any) => p.layout.rect));
+  check(
+    'splitting the left tile leaves the right tile intact after reload',
+    boxes[1].h === 700 && boxes[2].x === 0 && boxes[2].y === 350,
+  );
+});
+
+await scenario('graph menu respects locks and mapped axes', async () => {
+  await load(page, ['a = 1', 'view(x = 1..100, x = 10^X, locked)']);
+  await rightClick(997, 697);
+  const box = (await graphMenu.boundingBox())!;
+  check(
+    'menu stays inside the viewport',
+    box.x >= 0 && box.y >= 0 && box.x + box.width <= 1000 && box.y + box.height <= 700,
+  );
+  check(
+    'locked views disable movement',
+    (await graphItem('Zoom in').isDisabled()) && (await graphItem('Reset center').isDisabled()),
+  );
+  await page.keyboard.press('Escape');
+  check('Escape dismisses the menu', await graphMenu.isHidden());
+  const before = await rowTexts(page);
+  await page.keyboard.press('+');
+  check('zoom shortcut respects a locked view', (await rowTexts(page))[1] === before[1]);
+  await page.keyboard.press('Shift+F10');
+  await page.keyboard.press('Enter');
+  check('keyboard action writes world coordinates on mapped axes', (await rowTexts(page)).at(-1) === '(10, 0)');
+});
+
+await scenario('right click and right drag in 3D', async () => {
+  await load(page, ['a = 1', '(1, 2, 3)', 'camera(0.4, 0.5, 10)']);
+  await rightClick(500, 350, 'Add point');
+  check('3D point lands on the reference plane', (await rowTexts(page)).at(-1) === '(0, 0, 0)');
+  await rightClick(500, 350, 'Delete point');
+  await page.mouse.move(650, 350);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(700, 400, { steps: 5 });
+  await page.mouse.up({ button: 'right' });
+  check(
+    'right drag neither pans nor opens the menu in 3D',
+    (await graphMenu.isHidden()) && (await rowTexts(page))[2] === 'camera(0.4, 0.5, 10)',
+  );
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await page.mouse.move(650, 350, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  check('Shift-drag still pans in 3D', (await rowTexts(page))[2]?.includes('10, (') === true);
+  await rightClick(700, 400, 'Reset center');
+  check('reset center preserves 3D zoom and angles', (await rowTexts(page))[2] === 'camera(0.4, 0.5, 10)');
+  await page.keyboard.press('r');
+  check('R resets the 3D camera', (await rowTexts(page))[2]?.endsWith(', 14)') === true);
+});
+
+await scenario('point picking on a surface and in a list', async () => {
+  await load(page, ['a = 1', 'on((X, Y, Z) = (x, y, 0), x = -5..5, y = -5..5)']);
+  await rightClick(500, 350, 'Add point');
+  check('surface points use the two surface coordinates', (await rowTexts(page)).at(-1) === '(0, 0)');
+  await rightClick(500, 350, 'Delete point');
+  check('deleting a surface point keeps the surface', (await rowTexts(page)).length === 2);
+  await load(page, ['a = 1', '[(0, 0), (1, 1)]']);
+  await rightClick(500, 350);
+  check('one dot cannot delete the whole point list', (await graphItem('Delete point').count()) === 0);
+  await page.mouse.click(850, 600);
+  check('clicking outside closes the menu', await graphMenu.isHidden());
+});
+
 // --- events originating in slider widgets must not edit the document ---
 
 await load(page, ['a = 1', 'y = sin(a x)']);

@@ -10,6 +10,7 @@ import {
   cloudPoints,
   CLOUD_3D_MAX,
   panels,
+  defaultCamera,
   requestRender,
   type Equation,
   graphTime,
@@ -36,6 +37,7 @@ import {
   setGraphVisible,
   r3d,
   cancelRender,
+  flushRender,
   gl,
 } from './session.ts';
 import {
@@ -46,6 +48,8 @@ import {
   resetViewport,
   panelMaps,
   panelSurface,
+  panelRowEnd,
+  viewportRow,
   scheduleViewportWriteback,
   ensureViewRow,
   flushViewportWriteback,
@@ -87,7 +91,7 @@ import {
   fmtTraced,
 } from '../lib/special.ts';
 import { stripNote, keepNote, noteStart, noteColor, splitStatements } from '../lib/statements.ts';
-import { scaleViewAt, clampPhi } from '../lib/view.ts';
+import { scaleViewAt, clampPhi, formatDecimal } from '../lib/view.ts';
 import { type AxisMap, axisMapping, toScreen, toWorld } from '../lib/axis-map.ts';
 import {
   type PlaneMap,
@@ -100,13 +104,14 @@ import {
 import { tableNameFor, type Table } from '../lib/csv.ts';
 import { shortHash } from '../lib/hash.ts';
 import { lookup as lookupFile, loadRefs, ingest, listFiles, removeFile } from './filestore.ts';
-import { panelIndices } from '../lib/panels.ts';
+import { MAX_PANELS, panelIndices } from '../lib/panels.ts';
 import { type View2D, niceSpacing } from './render2d.ts';
 import { type Camera3D, cameraMatrices, projectToScreen } from './render3d.ts';
 import { assignColors, takesColor } from '../lib/palette.ts';
 import { type SurfaceMap, surfacePoint, surfaceMapping } from '../lib/surface-map.ts';
 import { raySurface, surfacePixel, onSurface } from '../lib/surface-pick.ts';
 import { initPanelResize } from './panel-resize.ts';
+import { graphMenu, type GraphAction } from './graph-menu.ts';
 import { initPanelSwipe } from './panel-swipe.ts';
 import { theme, initTheme, onThemeChange, toggleTheme } from './theme.ts';
 
@@ -119,6 +124,7 @@ import { theme, initTheme, onThemeChange, toggleTheme } from './theme.ts';
 // them) and are reconciled from state after every edit.
 
 const listEl = document.getElementById('equations')!;
+const menu = graphMenu(canvas);
 /** Shown only while a state system exists; sends it back to its `a(0)`s. */
 const stateResetBtn = document.getElementById('state-reset') as HTMLButtonElement | null;
 
@@ -157,6 +163,7 @@ function invalidateDerivedState() {
 
 /** Rebuild definitions and plots after edits that may change their structure. */
 export function recompileAll() {
+  menu.close();
   resetEditedTrails();
   // Preparation is independent of the running simulation and sampler. Keep
   // their caller-owned state across edits whose state-system key is unchanged.
@@ -1786,20 +1793,25 @@ listEl.addEventListener('input', e => {
 // Alongside them, the code-editor vocabulary: Cmd+/ toggles comments,
 // Alt+arrows move rows (with Shift: duplicate), Cmd+Shift+K deletes rows,
 // Cmd+(Shift+)Enter opens a row below/above, Cmd+Alt+brackets fold groups.
-listEl.addEventListener('keydown', e => {
-  if (fromWidget(e)) return; // let bound inputs handle their own keys natively
+function historyShortcut(e: KeyboardEvent) {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     if (e.shiftKey) doRedo();
     else doUndo();
-    return;
+    return true;
   }
   if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'y') {
     e.preventDefault();
     doRedo();
-    return;
+    return true;
   }
+  return false;
+}
+canvas.addEventListener('keydown', historyShortcut);
+listEl.addEventListener('keydown', e => {
+  if (fromWidget(e) || historyShortcut(e)) return;
+  const mod = e.metaKey || e.ctrlKey;
   // Shift stays unchecked: layouts like German type `/` as Shift+7.
   if (mod && !e.altKey && e.key === '/') {
     e.preventDefault();
@@ -2104,7 +2116,7 @@ function makePairWriter(
     const text = [...parts];
     axes.forEach((axis, k) => {
       if (!axis) return;
-      const value = fmtNum(round(coords[k], k));
+      const value = formatDecimal(round(coords[k], k));
       if (axis === 'literal') text[k] = value;
       else {
         const moved = moveSlider(axis, round(coords[k], k));
@@ -2595,16 +2607,8 @@ function readPlane(plane: PlaneMap, X: number, Y: number, sx: number, sy: number
   return [`x = ${fmtTraced(x, px || sx)}`, `y = ${fmtTraced(y, py || sx)}`];
 }
 
-/**
- * The surface of the current panel (if it draws on one) under a client
- * position: the ray from the eye through it met with the surface
- * (lib/surface-pick.ts). With where a point in space lands on the canvas
- * (CSS pixels from its corner), how much x and y change across a pixel at
- * a point on the surface, and whether a point there is in sight.
- */
-function surfaceAt(clientX: number, clientY: number) {
-  const surface = app.mode === '3d' ? panelSurface(app.cur) : undefined;
-  if (!surface) return null;
+/** The ray through a client position and the projection back to canvas CSS pixels. */
+function cameraRay(clientX: number, clientY: number) {
   const rect = canvas.getBoundingClientRect();
   const box = panelClientRect();
   const { vp, invVp, eye } = cameraMatrices(app.camera, box.width / box.height);
@@ -2617,6 +2621,14 @@ function surfaceAt(clientX: number, clientY: number) {
     const at = projectToScreen(vp, p, box.width, box.height);
     return at && [at[0] + box.left - rect.left, at[1] + box.top - rect.top];
   };
+  return { eye, dir, toCanvas };
+}
+
+/** Where the ray meets the panel's surface, and how points there appear. */
+function surfaceAt(clientX: number, clientY: number) {
+  const surface = app.mode === '3d' ? panelSurface(app.cur) : undefined;
+  if (!surface) return null;
+  const { eye, dir, toCanvas } = cameraRay(clientX, clientY);
   return {
     surface,
     hit: raySurface(surface, eye, dir),
@@ -2750,6 +2762,9 @@ let pinchDist = 0;
 let downX = 0;
 let downY = 0;
 let dragMoved = false;
+let secondaryPress = false;
+// Keep the shortcut target even when a click or zoom clears the hover tooltip.
+let graphPointer: { x: number; y: number } | null = null;
 
 /** Zoom by `factor` keeping the math point under (clientX, clientY) fixed. */
 function zoomAt(clientX: number, clientY: number, factor: number) {
@@ -2767,8 +2782,166 @@ function zoomAt(clientX: number, clientY: number, factor: number) {
   } else {
     app.camera.radius = Math.min(1e6, Math.max(1e-4, app.camera.radius * factor));
   }
+}
+
+/** A menu edit goes through the same document, undo and URL as typing. */
+function editGraph(change: () => void) {
+  pushUndo(null);
+  change();
+  if (!equations.length) addEquation('');
+  recompileAll();
+  renderAll();
+  saveUrl();
+  flushUrl();
   requestRender();
-  scheduleViewportWriteback();
+}
+
+function appendPanelRow(panel: Panel, text: string) {
+  const end = panelRowEnd(panel);
+  const last = equations[end - 1];
+  if (last && !last.text.trim()) last.text = text;
+  else addEquation(text, end);
+}
+
+function splitPanel(panel: Panel, side: 'right' | 'below') {
+  const index = panels.indexOf(panel);
+  const laterTile = panels.slice(index + 1).some(p => !p.layout.inset);
+  editGraph(() => {
+    addEquation(`--- ${side}${laterTile ? `, panel ${index + 1}` : ''}`);
+    addEquation('');
+  });
+  const line = equations.length - 1;
+  expandAt(line);
+  listEl.focus();
+  setCaret(line, 0);
+  lineEls()[line].scrollIntoView({ block: 'nearest' });
+}
+
+// Remember a custom choice like grid(x, y) when hiding and showing the grid.
+const customGrids = new WeakMap<Equation, string>();
+function setGrid(panel: Panel, mode: Panel['gridMode']) {
+  if (panel.gridMode === mode) return;
+  editGraph(() => {
+    const row = viewportRow('grid', panel);
+    const text = `grid(${mode})`;
+    if (!row) return appendPanelRow(panel, text);
+    if (panel.grid?.mode === 'coords') customGrids.set(row, stripNote(row.text));
+    row.text = keepNote(row.text, mode === 'on' ? (customGrids.get(row) ?? text) : text);
+  });
+}
+
+/** Pick the nearest standalone point, or the position for a new point.
+ *  In space the reference grid is z = 0. An on(…) panel uses its surface. */
+function pointAction(x: number, y: number): GraphAction[] {
+  const panel = app.cur;
+  const { rect, toSx, toSy } = screenMap();
+  const on = surfaceAt(x, y);
+  const ray = app.mode === '3d' && !on ? cameraRay(x, y) : null;
+  const project = on?.toCanvas ?? ray?.toCanvas;
+  let best: Equation | undefined;
+  let distance = GRAB_PX;
+  for (const { pos, row } of panel.pointRows) {
+    const at = project ? project(pos) : [toSx(pos[0]), toSy(pos[1])];
+    if (!at) continue;
+    const d = Math.hypot(at[0] + rect.left - x, at[1] + rect.top - y);
+    if (d <= distance && (!on || on.seen(pos))) {
+      best = row;
+      distance = d;
+    }
+  }
+  if (best) {
+    const row = best;
+    return [
+      {
+        shortcut: 'Delete',
+        label: 'Delete Point',
+        detail: stripNote(row.text),
+        run: () => editGraph(() => equations.splice(equations.indexOf(row), 1)),
+      },
+    ];
+  }
+  let coords: number[];
+  if (on) {
+    if (!on.hit) return [];
+    const { x: a, y: b } = on.hit;
+    surfaceSnap = on.units(a, b);
+    coords = [snapToPixel(a), snapToPixel(b, 1)];
+    surfaceSnap = null;
+  } else if (ray) {
+    const { eye, dir } = ray;
+    const t = -eye[2] / dir[2];
+    if (!(t > 0 && t < 1)) return [];
+    const step = 10 ** Math.floor(Math.log10(app.camera.radius / panelH()));
+    const at = (k: number) => Math.round((eye[k] + t * dir[k]) / step) * step;
+    coords = [at(0), at(1), 0];
+  } else {
+    const [sx, sy] = toMath(x, y);
+    const maps = panelMaps(app.cur);
+    coords = maps?.plane
+      ? dragToPlane(maps.plane, sx, sy)
+      : [snapToPixel(dragTo(maps?.x, sx, 0)), snapToPixel(dragTo(maps?.y, sy, 1), 1)];
+  }
+  if (!coords.every(Number.isFinite)) return [];
+  const point = `(${coords.map(v => formatDecimal(v, 12)).join(', ')})`;
+  return [
+    { shortcut: 'p', label: 'Add Point', detail: point, run: () => editGraph(() => appendPanelRow(panel, point)) },
+  ];
+}
+
+function graphActions(x: number, y: number, key?: GraphAction['shortcut']): GraphAction[][] {
+  flushViewportWriteback();
+  flushRender();
+  activate(panelAtClient(x, y));
+  setHover(null);
+  lastHoverAt = null;
+  const p = app.cur;
+  const view = (shortcut: GraphAction['shortcut'], label: string, change: () => void): GraphAction => ({
+    shortcut,
+    label,
+    disabled: p.locked,
+    run: () => {
+      withPanel(p, change);
+      scheduleViewportWriteback(true, p);
+      flushViewportWriteback();
+      flushUrl();
+      coalesce = null;
+      requestRender();
+    },
+  });
+  const grid = (shortcut: 'g' | 'a' | 'n', label: string, mode: Panel['gridMode']): GraphAction => ({
+    shortcut,
+    label,
+    checked: p.gridMode === mode,
+    disabled: app.defs.fns.has('grid'),
+    run: () => setGrid(p, mode),
+  });
+  const canSplit = !p.layout.inset && panels.length < MAX_PANELS;
+  return [
+    // Other shortcuts don't need to cast a ray through a surface.
+    !key || key === 'p' || key === 'Delete' ? pointAction(x, y) : [],
+    [
+      view('+', 'Zoom In', () => zoomAt(x, y, 0.5)),
+      view('-', 'Zoom Out', () => zoomAt(x, y, 2)),
+      view('0', 'Reset Center', () => {
+        if (p.mode === '3d') p.camera.target = [0, 0, 0];
+        else p.view.cx = p.view.cy = 0;
+      }),
+      p.mode === '2d'
+        ? view('1', 'Normalise Scale', () => {
+            p.view.ratio = 1;
+          })
+        : view('r', 'Reset Camera', () => Object.assign(p.camera, defaultCamera())),
+    ],
+    [grid('g', 'Grid', 'on'), grid('a', 'Axes', 'axes'), grid('n', 'None', 'off')],
+    [
+      { shortcut: 'Shift+ArrowRight', label: 'Split Right', disabled: !canSplit, run: () => splitPanel(p, 'right') },
+      { shortcut: 'Shift+ArrowDown', label: 'Split Below', disabled: !canSplit, run: () => splitPanel(p, 'below') },
+    ],
+  ];
+}
+
+function openGraphMenu(x: number, y: number) {
+  menu.open(x, y, graphActions(x, y));
 }
 
 canvas.addEventListener('pointerdown', e => {
@@ -2781,9 +2954,10 @@ canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId);
   } catch {} // synthetic events have no active pointer to capture
   if (pointers.size === 1) {
+    secondaryPress = e.button === 2 || (e.ctrlKey && /Mac|iPhone|iPad/.test(navigator.platform));
     // Grabbing an on-screen point wins over panning the view.
-    scaling = app.mode === '2d' && e.button === 0 && e.altKey;
-    const hit = e.button === 0 && !e.shiftKey && !scaling ? pointAt(e.clientX, e.clientY) : null;
+    scaling = app.mode === '2d' && e.button === 0 && e.altKey && !secondaryPress;
+    const hit = e.button === 0 && !e.shiftKey && !scaling && !secondaryPress ? pointAt(e.clientX, e.clientY) : null;
     if (hit) {
       // On a surface the point goes where the pointer meets it (surfaceAt).
       const [mx, my] = app.mode === '3d' ? [hit.x, hit.y] : toMath(e.clientX, e.clientY);
@@ -2792,7 +2966,7 @@ canvas.addEventListener('pointerdown', e => {
       canvas.style.cursor = 'grabbing';
     }
     dragging = !hit;
-    panning = e.button === 2 || e.shiftKey;
+    panning = e.shiftKey;
     lastX = e.clientX;
     lastY = e.clientY;
     downX = e.clientX;
@@ -2810,16 +2984,45 @@ canvas.addEventListener('pointerdown', e => {
     lastY = (a.y + b.y) / 2;
   }
 });
-canvas.addEventListener('contextmenu', e => e.preventDefault());
+// Browsers fire contextmenu on either press or release. A secondary mouse
+// press is settled on pointerup so dragging cancels the click.
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (pointers.size) {
+    if (pointers.size === 1) secondaryPress = true;
+  } else if (!secondaryPress) openGraphMenu(e.clientX, e.clientY);
+});
+document.addEventListener('keydown', e => {
+  // Leave the editor, its widgets and browser shortcuts alone.
+  if (e.defaultPrevented || pointers.size || (e.target !== canvas && !(e.target === document.body && graphPointer)))
+    return;
+  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+    e.preventDefault();
+    const box = panelClientRect();
+    openGraphMenu(box.left + box.width / 2, box.top + box.height / 2);
+    return;
+  }
+  menu.shortcut(e, key => {
+    canvas.focus({ preventScroll: true });
+    const box = panelClientRect();
+    const { x, y } = graphPointer ?? { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    return graphActions(x, y, key);
+  });
+});
 canvas.addEventListener('pointerleave', () => {
+  if (!menu.isOpen()) graphPointer = null;
   lastHoverAt = null;
   setHover(null);
 });
 canvas.addEventListener('pointermove', e => {
+  if (menu.isOpen()) return;
+  if (e.pointerType !== 'touch') graphPointer = { x: e.clientX, y: e.clientY };
   const p = pointers.get(e.pointerId);
   if (p) {
     p.x = e.clientX;
     p.y = e.clientY;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 3) dragMoved = true;
+    if (secondaryPress) return;
   }
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
@@ -2866,7 +3069,6 @@ canvas.addEventListener('pointermove', e => {
     updateHover(e.clientX, e.clientY);
     return;
   }
-  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 3) dragMoved = true;
   const dx = e.clientX - lastX;
   const dy = e.clientY - lastY;
   lastX = e.clientX;
@@ -2924,13 +3126,18 @@ const endPointer = (e: PointerEvent) => {
 canvas.addEventListener('pointerup', e => {
   const dragged = grab !== null;
   endPointer(e);
+  if (secondaryPress) {
+    if (!pointers.size && !dragMoved && Math.hypot(e.clientX - downX, e.clientY - downY) <= 3)
+      openGraphMenu(downX, downY);
+    return;
+  }
   if (dragged) {
     coalesce = null; // seal the drag as one undo entry
     canvas.style.cursor = 'grab';
     return; // releasing a point never drops a seed
   }
   // A motionless primary-button click in 2D drops an integral-curve seed on
-  // vector fields; right/shift clicks are pan gestures, not seeds.
+  // vector fields. Shift-click is reserved for panning.
   if (scaling || e.altKey || dragMoved || pointers.size || app.mode !== '2d' || e.button !== 0 || e.shiftKey) return;
   if (!equations.some(q => !q.error && q.cpu?.type === 'vfield2d')) return;
   // Each seed costs an RK4 integration per field per frame; keep the newest.
@@ -2940,6 +3147,7 @@ canvas.addEventListener('pointerup', e => {
   requestRender();
 });
 canvas.addEventListener('pointercancel', e => {
+  secondaryPress = false;
   endPointer(e);
   if (!grab) canvas.style.cursor = '';
 });
@@ -2961,10 +3169,14 @@ canvas.addEventListener(
   'wheel',
   e => {
     e.preventDefault();
+    menu.close();
     setHover(null);
     if (!pointers.size) activate(panelAtClient(e.clientX, e.clientY));
+    if (app.cur.locked) return;
     const factor = Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * 0.002);
     zoomAt(e.clientX, e.clientY, factor);
+    requestRender();
+    scheduleViewportWriteback();
   },
   { passive: false },
 );

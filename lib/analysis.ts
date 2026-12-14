@@ -908,6 +908,7 @@ function analyzeDocument(document: PreparedDocument, context: AnalysisContext): 
   }
   const seenViewKinds = new Set<string>();
   let panel = 0;
+  const tiles = new Set([1]);
   // Frame-constant intermediates of a drawn row — an inline motor, a line
   // it moves, slerp's relative motor, a matrix turning a hull — become hidden
   // constants `#id.k` of the document, evaluated once per frame with the
@@ -952,7 +953,10 @@ function analyzeDocument(document: PreparedDocument, context: AnalysisContext): 
       if (view) {
         // Each panel frames itself: a divider starts a fresh set.
         if (view.kind === 'split') {
+          if (view.panel !== undefined && !tiles.has(view.panel))
+            throw new Error('Choose an earlier tiled panel to split, numbered from 1 in document order.');
           if (++panel >= MAX_PANELS) throw new Error(`A graph splits into at most ${MAX_PANELS} panels.`);
+          if (view.place !== 'inset') tiles.add(panel + 1);
           seenViewKinds.clear();
         } else if (seenViewKinds.has(view.kind)) {
           throw new Error(

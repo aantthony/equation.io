@@ -341,7 +341,7 @@ export function fitView2D(
  * always as plain decimals: the row language has no exponent notation, and
  * reads `-4.44089e-16` as -4.44089·e − 16.
  */
-function fmt(v: number, digits = 6): string {
+export function formatDecimal(v: number, digits = 6): string {
   const n = parseFloat(v.toPrecision(digits));
   const s = String(n);
   if (!s.includes('e')) return s;
@@ -366,7 +366,7 @@ function fmtRange(lo: number, hi: number): string {
   const scale = Math.max(Math.abs(lo), Math.abs(hi));
   let digits = 6;
   while (digits < 17 && scale * 10 ** (1 - digits) > span / 100) digits++;
-  return `${fmt(clean(lo, span), digits)}..${fmt(clean(hi, span), digits)}`;
+  return `${formatDecimal(clean(lo, span), digits)}..${formatDecimal(clean(hi, span), digits)}`;
 }
 
 /** Serialize the visible window back into row text (the writeback half). */
@@ -400,7 +400,7 @@ export function formatViewSpec(spec: Omit<View2DSpec, 'kind'>, order?: readonly 
     parts.push(`(x, y) = ${spec.maps.plane.text}`);
     if (spec.x) parts.push(`X = ${fmtRange(...spec.x)}`);
     if (spec.y) parts.push(`Y = ${fmtRange(...spec.y)}`);
-    if (spec.ratio !== undefined && spec.ratio !== 1) parts.push(`ratio = ${fmt(spec.ratio)}`);
+    if (spec.ratio !== undefined && spec.ratio !== 1) parts.push(`ratio = ${formatDecimal(spec.ratio)}`);
     if (spec.locked) parts.push('locked');
     return `view(${parts.join(', ')})`;
   }
@@ -410,13 +410,13 @@ export function formatViewSpec(spec: Omit<View2DSpec, 'kind'>, order?: readonly 
   // bound, not float dust beside 100000, and 0 is no bound at all.
   const range = (axis: 'x' | 'y', [lo, hi]: [number, number]): string => {
     const map = spec.maps?.[axis];
-    return map ? `${fmt(toWorld(map, lo))}..${fmt(toWorld(map, hi))}` : fmtRange(lo, hi);
+    return map ? `${formatDecimal(toWorld(map, lo))}..${formatDecimal(toWorld(map, hi))}` : fmtRange(lo, hi);
   };
   if (spec.x) parts.push(`${across} = ${range('x', spec.x)}`);
   if (spec.y) parts.push(`${down} = ${spec.axes ? fmtRange(-spec.y[1], -spec.y[0]) : range('y', spec.y)}`);
   for (const map of [spec.maps?.x, spec.maps?.y]) if (map) parts.push(`${map.axis} = ${map.text}`);
   if (spec.axes && parts.length === 2 && order?.[0] === down && order[1] === across) parts.reverse();
-  if (spec.ratio !== undefined && spec.ratio !== 1) parts.push(`ratio = ${fmt(spec.ratio)}`);
+  if (spec.ratio !== undefined && spec.ratio !== 1) parts.push(`ratio = ${formatDecimal(spec.ratio)}`);
   if (spec.locked) parts.push('locked');
   return `view(${parts.join(', ')})`;
 }
@@ -433,11 +433,11 @@ export function formatCameraRow(c: {
   // it shows, in (-pi, pi], and 0 for 0.
   const turn = 2 * Math.PI;
   const theta = clean(c.theta - turn * Math.round(c.theta / turn));
-  const parts = [fmt(theta), fmt(clean(c.phi)), fmt(c.radius)];
+  const parts = [formatDecimal(theta), formatDecimal(clean(c.phi)), formatDecimal(c.radius)];
   const target = c.target.map(v => clean(v, c.radius));
-  if (target.some(v => v !== 0)) parts.push(`(${target.map(v => fmt(v)).join(', ')})`);
+  if (target.some(v => v !== 0)) parts.push(`(${target.map(v => formatDecimal(v)).join(', ')})`);
   const spin = clean(c.spin ?? 0);
-  if (spin) parts.push(`spin = ${fmt(spin)}`);
+  if (spin) parts.push(`spin = ${formatDecimal(spin)}`);
   if (c.locked) parts.push('locked');
   return `camera(${parts.join(', ')})`;
 }
