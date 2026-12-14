@@ -263,11 +263,118 @@ await scenario('point picking on a surface and in a list', async () => {
   check('surface points use the two surface coordinates', (await rowTexts(page)).at(-1) === '(0, 0)');
   await rightClick(500, 350, 'Delete point');
   check('deleting a surface point keeps the surface', (await rowTexts(page)).length === 2);
-  await load(page, ['a = 1', '[(0, 0), (1, 1)]']);
+  const list = '[(0, 0), (1, 1)]';
+  await load(page, ['a = 1', 'view(x = -5..5)', list]);
   await rightClick(500, 350);
   check('one dot cannot delete the whole point list', (await graphItem('Delete point').count()) === 0);
   await page.mouse.click(850, 600);
   check('clicking outside closes the menu', await graphMenu.isHidden());
+  await rightDrag(508, 352, 603, 242);
+  await page.keyboard.press('s');
+  check(
+    'snapping to dots takes their coordinates and leaves the list intact',
+    (await rowTexts(page)).slice(2).join(';') === [list, 'A = (0, 0)', 'B = (1, 1)', 'segment(A, B)'].join(';'),
+  );
+});
+
+async function rightDrag(x: number, y: number, toX: number, toY: number) {
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(toX, toY, { steps: 5 });
+  await page.mouse.up({ button: 'right' });
+}
+
+await scenario('right-drag snaps both ends before choosing a shape', async () => {
+  const rows = ['a = 1', 'view(x = -5..5, ratio = 2)', 'A = (a + 1, sin(0))', 'B = (0, 0.5)'];
+  await load(page, rows);
+  await rightDrag(509, 254, 692, 356);
+  await graphMenu.waitFor({ timeout: 2000 });
+  check('drag offers just the three shapes', (await graphMenu.getByRole('menuitem').count()) === 3);
+  await graphItem('Circle').hover({ timeout: 2000 });
+  check('preview leaves the document untouched', String(await rowTexts(page)) === String(rows));
+  await page.keyboard.press('Escape');
+  check('cancelling the picker adds no rows', (await graphMenu.isHidden()) && (await rowTexts(page)).length === 4);
+  await rightDrag(509, 254, 692, 356);
+  await page.keyboard.press('c');
+  check(
+    'the circle stays linked to both snapped points, including a pinned point',
+    (await rowTexts(page)).slice(4).join(';') === 'circle(B, distance(B, A))',
+  );
+  check('the circle is shareable', decodeURIComponent(page.url()).endsWith('circle(B, distance(B, A))'));
+  await page.mouse.move(500, 250);
+  await page.mouse.down();
+  await page.mouse.move(600, 250, { steps: 3 });
+  await page.mouse.up();
+  check('the center is still draggable', (await rowTexts(page))[3] === 'B = (1, 0.5)');
+  check(
+    'the circle compiles after moving the center',
+    await page.evaluate(() => {
+      const row = (window as any).__eq.equations.at(-1);
+      return !row.error && row.cpu?.type === 'implicit2d';
+    }),
+  );
+});
+
+await scenario('choose a shape first, then click to finish', async () => {
+  const rows = ['a = 1', 'view(x = -5..5)', 'A = (0, 0)', '(2, 1) # keep'];
+  await load(page, rows);
+  await rightClick(507, 345, 'Line');
+  const hint = page.locator('#construction-hint');
+  await page.mouse.move(694, 243);
+  check('choosing a tool starts a preview', (await hint.isVisible()) && String(await rowTexts(page)) === String(rows));
+  await page.mouse.click(694, 243);
+  check(
+    'the next click reuses a bare point and keeps its note',
+    (await hint.isHidden()) && (await rowTexts(page)).slice(3).join(';') === 'B = (2, 1) # keep;line(A, B)',
+  );
+  await page.keyboard.press('ControlOrMeta+z');
+  check('one undo restores the original point and removes the line', String(await rowTexts(page)) === String(rows));
+  await page.mouse.click(600, 450);
+  await page.keyboard.press('s');
+  await page.mouse.move(800, 350);
+  check('S starts a segment directly', await hint.isVisible());
+  await page.keyboard.press('Escape');
+  check('Escape cancels placement', (await hint.isHidden()) && String(await rowTexts(page)) === String(rows));
+  await rightDrag(496, 350, 506, 354);
+  check(
+    'two snaps to the same point do nothing',
+    (await graphMenu.isHidden()) && String(await rowTexts(page)) === String(rows),
+  );
+  await page.mouse.move(600, 450);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(800, 350);
+  await page.keyboard.press('Escape');
+  await page.mouse.up({ button: 'right' });
+  check('Escape during a drag suppresses the picker', await graphMenu.isHidden());
+  await rightDrag(700, 250, 990, 690);
+  const picker = (await graphMenu.boundingBox())!;
+  check(
+    'the picker leaves the endpoint visible near a corner',
+    picker.x + picker.width < 980 && picker.y + picker.height < 680,
+  );
+  await graphItem('Line').hover({ timeout: 2000 });
+  await page.keyboard.press('Enter');
+  check('Enter accepts the hovered preview', (await rowTexts(page)).at(-1) === 'line(B, C)');
+});
+
+await scenario('new geometry is local to its panel and can snap to earlier drawings', async () => {
+  const rows = ['a = 1', 'view(x = -5..5)', '--- right', 'A = (1, 1)'];
+  await load(page, rows);
+  await rightDrag(350, 350, 450, 450);
+  await page.keyboard.press('Enter');
+  const segment = (await rowTexts(page)).slice(2);
+  check(
+    'a segment adds two fresh handles before the divider',
+    segment.join(';') === 'B = (2, 0);C = (4, -2);segment(B, C);--- right;A = (1, 1)',
+    String(segment),
+  );
+  await rightDrag(359, 349, 444, 445);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  check('the next line shares those handles', (await rowTexts(page))[5] === 'line(B, C)');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  check('each drawing is one undo step', String(await rowTexts(page)) === String(rows));
 });
 
 // --- events originating in slider widgets must not edit the document ---

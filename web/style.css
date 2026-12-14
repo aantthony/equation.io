@@ -203,6 +203,22 @@ body {
   border-top: 1px solid var(--panel-border);
 }
 
+#construction-hint {
+  position: fixed;
+  transform: translateX(-50%);
+  pointer-events: none;
+  padding: 5px 10px;
+  border: 0.5px solid var(--panel-border);
+  border-radius: 5px;
+  background: var(--panel-bg);
+  box-shadow: 0 2px 8px var(--panel-shadow);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 #tooltip {
   position: fixed;
   display: none;

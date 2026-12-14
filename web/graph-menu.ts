@@ -2,6 +2,9 @@
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 const shortcuts = {
   p: 'P',
+  s: 'S',
+  l: 'L',
+  c: 'C',
   Delete: mac ? '⌫' : 'Delete',
   '+': '+',
   '-': '−',
@@ -23,6 +26,7 @@ export interface GraphAction {
   detail?: string;
   checked?: boolean;
   disabled?: boolean;
+  preview?: () => void;
   run: () => void;
 }
 
@@ -48,6 +52,7 @@ export function graphMenu(canvas: HTMLCanvasElement) {
   canvas.setAttribute('aria-controls', menu.id);
   canvas.setAttribute('aria-expanded', 'false');
   let shown: GraphAction[][] = [];
+  let onClose: (() => void) | undefined;
 
   function close() {
     if (menu.hidden) return;
@@ -56,6 +61,8 @@ export function graphMenu(canvas: HTMLCanvasElement) {
     shown = [];
     menu.replaceChildren();
     canvas.setAttribute('aria-expanded', 'false');
+    onClose?.();
+    onClose = undefined;
   }
 
   function choose(action: GraphAction) {
@@ -105,8 +112,9 @@ export function graphMenu(canvas: HTMLCanvasElement) {
     e.preventDefault();
   });
 
-  function open(x: number, y: number, groups: GraphAction[][]) {
+  function open(x: number, y: number, groups: GraphAction[][], options: { gap?: number; onClose?: () => void } = {}) {
     close();
+    onClose = options.onClose;
     shown = groups;
     for (const group of groups) {
       if (!group.length) continue;
@@ -140,13 +148,18 @@ export function graphMenu(canvas: HTMLCanvasElement) {
         );
         button.append(kbd);
         button.addEventListener('click', () => choose(action));
+        if (action.preview && !action.disabled) {
+          button.addEventListener('pointerenter', () => button.focus({ preventScroll: true }));
+          button.addEventListener('focus', action.preview);
+        }
         container.append(button);
       }
     }
     menu.hidden = false;
     canvas.setAttribute('aria-expanded', 'true');
+    const gap = options.gap ?? 0;
     const place = (at: number, size: number, limit: number) =>
-      Math.max(6, Math.min(limit - size - 6, at + size + 6 <= limit ? at : at - size));
+      Math.max(6, Math.min(limit - size - 6, at + gap + size + 6 <= limit ? at + gap : at - gap - size));
     menu.style.left = `${place(x, menu.offsetWidth, innerWidth)}px`;
     menu.style.top = `${place(y, menu.offsetHeight, innerHeight)}px`;
     (menu.querySelector<HTMLButtonElement>('button:enabled') ?? menu).focus({ preventScroll: true });

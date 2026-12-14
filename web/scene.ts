@@ -1453,6 +1453,7 @@ export function render() {
     }
     const grabs: Grabbable[] = [];
     panel.pointRows.length = 0;
+    panel.dots = [];
     renderPanel(panel, index, rows, frame, box, grabs);
     panel.grabs = app.grabbable = grabs;
   }
@@ -1853,6 +1854,7 @@ export function render() {
         curves: [],
       };
       const extras: Overlay2D = { points: [], polylines: [], bars: [], clouds: [] };
+      panel.dots = extras.points;
       // A lattice panel's labels: its axes, and the values of the cells in
       // view once they are big enough to print (docs/discrete.md).
       const lattice: LatticeLabels = { axes: panel.lattice?.axes ?? ['x', 'y'], values: [] };

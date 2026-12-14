@@ -370,6 +370,8 @@ export interface Panel {
   /** Standalone point rows, including pinned ones, at their last drawn
    *  positions (mapped screen coordinates in 2D, world coordinates in 3D). */
   pointRows: Array<{ row: Equation; pos: number[] }>;
+  /** The 2D overlay's individual dots, including lists and solutions. */
+  dots: readonly { x: number; y: number }[];
   /** The dots a surface panel carries onto its surface, in x and y, for
    *  hover; rebuilt by every frame. */
   surfaceDots: SurfaceDot[];
@@ -403,6 +405,7 @@ function makePanel(key: number): Panel {
     drops: [],
     grabs: [],
     pointRows: [],
+    dots: [],
     surfaceDots: [],
     fresh: true,
   };

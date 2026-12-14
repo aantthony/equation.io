@@ -311,9 +311,20 @@ Equations persist in the URL. Drag to pan or orbit, scroll to zoom, and
 Shift-drag to pan in 3D. Click a color dot to cycle colors.
 Points and dropped ODE seeds highlight under the cursor and drag with it.
 
-Right-click the graph to open its menu. A right-drag cancels the click.
+Right-click the graph to open its menu.
 With the graph focused, Shift+F10 opens the menu at the panel center.
 Use the arrow keys and Enter to choose, or Escape to close.
+
+On a Cartesian 2D graph, right-drag between two points, then hover over
+Segment, Line or Circle to preview each shape. Click to keep it. You can
+also right-click the first point, choose a shape, then click the second
+point. For a circle, start at the center and finish on the circumference.
+Escape cancels either gesture.
+
+A ring shows when an endpoint snaps to an existing point. Drawing names
+bare coordinate pairs and creates draggable points for empty positions.
+Drag a point to move every shape that uses it. Undo removes the whole
+construction in one step.
 
 Graph shortcuts work directly on the graph and in the menu. They apply
 to the panel under the pointer. Each panel has one selected grid mode.
@@ -325,6 +336,7 @@ to the panel under the pointer. Each panel has one selected grid mode.
 | `0` | Reset the center |
 | `1` | Normalise the 2D scale to equal axis units |
 | `R` | Reset the 3D camera |
+| `S` / `L` / `C` | Choose Segment, Line or Circle |
 | `P` | Add a point at the pointer, on the reference plane (`z = 0`) in 3D or on the surface in an `on(…)` panel |
 | Delete or Backspace | Delete the individual point under the pointer |
 | Shift+→ / Shift+↓ | Split the panel to the right or below |
