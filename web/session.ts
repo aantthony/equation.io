@@ -78,6 +78,7 @@ export interface Equation {
    *  and for rows that show no color. */
   colorIndex: number;
   cls?: Classified;
+  geometry?: true;
   cpu?: CpuPlan;
   gpu?: GpuPlan;
   error?: string;

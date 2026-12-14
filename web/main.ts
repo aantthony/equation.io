@@ -67,6 +67,7 @@ import { attachCapture } from './capture.ts';
 import { nextFeatured } from '../lib/featured.ts';
 import { declaredNames } from '../lib/regression.ts';
 import {
+  compsOf,
   constsAnimated,
   type Definition,
   formatTableRow,
@@ -197,6 +198,7 @@ export function recompileAll() {
     const eq = equations[i],
       row = analysis.rows[i];
     eq.cls = row.cls;
+    eq.geometry = row.geometry;
     eq.cpu = row.cpu;
     eq.gpu = row.gpu;
     eq.error = row.error ?? row.dataLocal;
@@ -2894,13 +2896,32 @@ function pickPoint(x: number, y: number): Anchor | undefined {
 
 const pointText = (coords: number[]) => `(${coords.map(v => formatDecimal(v, 12)).join(', ')})`;
 
+/** Point names are shared across panels. Resolve before removing the point
+ *  so shapes that use it through a midpoint or a radius are included too. */
+function deletePoint(point: Equation) {
+  const components = point.def?.kind === 'const' ? compsOf(app.defs, point.def.name) : null;
+  const remove = new Set([point]);
+  if (components) {
+    for (const eq of equations) {
+      if (!eq.geometry || !eq.cls) continue;
+      const dependencies = definitionDependencies(eq.cls.params, app.defs);
+      if (components.some(name => dependencies.has(name))) remove.add(eq);
+    }
+  }
+  editGraph(() => {
+    for (let i = equations.length - 1; i >= 0; i--) {
+      if (remove.has(equations[i])) equations.splice(i, 1);
+    }
+  });
+}
+
 function pointAction(panel: Panel, { row, coords }: Anchor): GraphAction {
   if (row)
     return {
       shortcut: 'Delete',
       label: 'Delete Point',
       detail: stripNote(row.text),
-      run: () => editGraph(() => equations.splice(equations.indexOf(row), 1)),
+      run: () => deletePoint(row),
     };
   const point = pointText(coords);
   return { shortcut: 'p', label: 'Add Point', detail: point, run: () => editGraph(() => appendPanelRow(panel, point)) };

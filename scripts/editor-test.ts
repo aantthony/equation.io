@@ -377,6 +377,61 @@ await scenario('new geometry is local to its panel and can snap to earlier drawi
   check('each drawing is one undo step', String(await rowTexts(page)) === String(rows));
 });
 
+await scenario('deleting a handle removes its shapes in one edit', async () => {
+  const rows = ['a = 1', 'view(x = -5..5)'];
+  await load(page, rows);
+  await rightDrag(500, 350, 700, 350);
+  await page.keyboard.press('s');
+  await rightDrag(700, 350, 500, 350);
+  await page.keyboard.press('c');
+  const drawn = await rowTexts(page);
+  check('the shared point sets the circle radius', drawn.at(-1) === 'circle(B, distance(B, A))');
+  await rightClick(500, 350, 'Delete Point');
+  const remaining = [...rows, 'B = (2, 0)'];
+  check('the segment and circle go with A, leaving B', String(await rowTexts(page)) === String(remaining));
+  check('the share URL drops both shapes', !/segment|circle/.test(decodeURIComponent(page.url())));
+  await page.keyboard.press('ControlOrMeta+z');
+  check('one undo restores the point and both shapes', String(await rowTexts(page)) === String(drawn));
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  check('redo removes them together', String(await rowTexts(page)) === String(remaining));
+  await rightDrag(600, 500, 800, 430);
+  await page.keyboard.press('l');
+  check(
+    'reusing A cannot revive old shapes',
+    (await rowTexts(page)).slice(remaining.length).join(';') === 'A = (1, -1.5);C = (3, -0.8);line(A, C)',
+  );
+});
+
+await scenario('point deletion follows geometry dependencies across panels', async () => {
+  const keep = ['a = 1', 'view(x = -5..5)', 'B = (0, 0)', 'AA = (1, 1)', '--- right', 'segment(B, AA) # A'];
+  await load(page, [
+    ...keep.slice(0, 4),
+    'A = (3, -2)',
+    'line(A, B)',
+    ...keep.slice(4),
+    'polygon(A, B, AA)',
+    'circle(B, distance(AA, A))',
+    'vector(B, midpoint(A, AA))',
+  ]);
+  await page.mouse.click(400, 450);
+  await page.keyboard.press('Delete');
+  check('Delete follows references, ignoring similar names and notes', String(await rowTexts(page)) === String(keep));
+  await page.reload();
+  await page.waitForSelector('.eq-line');
+  check('only independent geometry remains after reload', String(await rowTexts(page)) === String(keep));
+});
+
+await scenario('delete only shapes that depend on the point', async () => {
+  const keep = ['a = 1', 'view(x = -5..5)', 'B = (2, 1)', 'R = distance(A, B)', 'y = A_x + x', 'circle(B, 2)'];
+  await load(page, ['A = (0, 0)', ...keep, 'circle(B, R)']);
+  check('the radius is valid before deleting A', (await page.locator('.eq-line.invalid').count()) === 0);
+  await rightClick(500, 350, 'Delete Point');
+  check(
+    'deletion follows the radius through a definition and leaves non-shape formulas editable',
+    String(await rowTexts(page)) === String(keep),
+  );
+});
+
 // --- events originating in slider widgets must not edit the document ---
 
 await load(page, ['a = 1', 'y = sin(a x)']);

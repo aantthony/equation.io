@@ -60,7 +60,7 @@ import {
 import { type Expr, MAP, childrenOf, evaluate, freeVars, parseExpr, substVars, unaliased } from './expr.ts';
 import { usesComplex } from './complex.ts';
 import { intervalsIn, lengthOf, replaceIntervals } from './interval.ts';
-import { PAINT_CALL, lowerGeom } from './geom.ts';
+import { GEOM_STATEMENTS, PAINT_CALL, lowerGeom } from './geom.ts';
 import { withHoisting } from './pga.ts';
 import { lowerLists, reducesMembers, SCALAR_REDUCTIONS } from './list.ts';
 import { type Classified, checkSolid, classify, classifyRow, plotReadout } from './plot.ts';
@@ -98,6 +98,9 @@ export interface RowInfo extends RowSource {
   view?: ViewSpec;
   /** Set for plot rows that classified successfully. */
   cls?: Classified;
+  /** An explicit geometry statement. After lowering, lines and circles
+   *  would otherwise be indistinguishable from ordinary equations. */
+  geometry?: true;
   /** Executable backend products, derived only from cls.object. */
   cpu?: CpuPlan;
   gpu?: GpuPlan;
@@ -1296,6 +1299,8 @@ function analyzeDocument(document: PreparedDocument, context: AnalysisContext): 
         row.mark = true;
         continue;
       }
+      if (rawParsed.kind === 'call' && GEOM_STATEMENTS.has(rawParsed.name) && !fnNames.has(rawParsed.name))
+        row.geometry = true;
       // A solid whose shape reads sliders is checked for folds at their values.
       checkSolid(row.cls.object, solidConsts);
       const hint = curveHint(row.cls.object, row.text);

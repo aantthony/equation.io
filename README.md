@@ -323,8 +323,9 @@ Escape cancels either gesture.
 
 A ring shows when an endpoint snaps to an existing point. Drawing names
 bare coordinate pairs and creates draggable points for empty positions.
-Drag a point to move every shape that uses it. Undo removes the whole
-construction in one step.
+Drag a point to move every shape that uses it. Delete Point removes the
+point and all shapes that depend on it, including shapes in other panels.
+One undo restores them together.
 
 Graph shortcuts work directly on the graph and in the menu. They apply
 to the panel under the pointer. Each panel has one selected grid mode.
@@ -338,7 +339,7 @@ to the panel under the pointer. Each panel has one selected grid mode.
 | `R` | Reset the 3D camera |
 | `S` / `L` / `C` | Choose Segment, Line or Circle |
 | `P` | Add a point at the pointer, on the reference plane (`z = 0`) in 3D or on the surface in an `on(…)` panel |
-| Delete or Backspace | Delete the individual point under the pointer |
+| Delete or Backspace | Delete the point under the pointer and its dependent shapes |
 | Shift+→ / Shift+↓ | Split the panel to the right or below |
 
 Flick the equations panel to any corner or past an edge to hide it. Use
