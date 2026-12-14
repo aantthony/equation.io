@@ -307,14 +307,61 @@ one undoable text edit. Comments and quoted strings do not trigger suggestions.
   potentials draw electrostatics directly. `re`/`im`/`arg`/`abs`/`conj` bring
   values back to ℝ, e.g. `im(ln(w)) = 1` plots as an ordinary implicit curve
 
-Equations persist in the URL hash. Drag to pan/orbit, wheel to zoom,
-right-drag (or shift) to pan in 3D, click a color dot to cycle colors. Points
-and dropped ODE seeds highlight under the cursor and drag with it. The
-equations panel is a corner-pinned card: flick it — touch anywhere on it, or
-drag the grip strip along its top edge with a mouse — to send it to any
-corner, or throw it past any edge to clear the view entirely; it tracks the
-pointer and leaves along the throw. The `y=` chip left behind brings it back
-(tap it, or drag it to pull the panel in), and the chosen corner sticks.
+Equations persist in the URL. Drag to pan or orbit, scroll to zoom, and
+Shift-drag to pan in 3D. Click a color dot to cycle colors.
+Points and dropped ODE seeds highlight under the cursor and drag with it.
+
+Right-click the graph to open its menu.
+With the graph focused, Shift+F10 opens the menu at the panel center.
+Use the arrow keys and Enter to choose. Right opens a submenu, and
+Left or Escape returns to its parent.
+
+**Undo** and **Redo** at the top of the menu use the same history as
+the equation editor, across all panels. Use ⌘Z and ⇧⌘Z on Mac, or
+Ctrl+Z and Ctrl+Shift+Z on Windows and Linux. Ctrl+Y also redoes an edit.
+
+**Split Viewport** creates an independent panel to the right or below.
+On 2D graphs, choose **Split Below, Share X** to align stacked plots,
+**Split Right, Share Y** to align side-by-side plots, or share both axes
+in either direction. Panning or zooming either view moves the shared axes.
+Right-click either panel and use **Link Axes** to change which axes are
+shared. **Independent** unlinks the views and keeps the split.
+
+**Delete Viewport** removes the panel you right-clicked and all its rows.
+The other panels expand to fill the space. If another panel uses a definition
+from the deleted panel, that reference will need a new definition. Undo once
+to restore the panel and its rows. The last viewport cannot be deleted.
+
+On a Cartesian 2D graph, right-drag between two points, then hover over
+Segment, Line or Circle to preview each shape. Click to keep it. You can
+also right-click the first point, choose a shape, then click the second
+point. For a circle, start at the center and finish on the circumference.
+Escape cancels either gesture.
+
+A ring shows when an endpoint snaps to an existing point. Drawing names
+bare coordinate pairs and creates draggable points for empty positions.
+Drag a point to move every shape that uses it. Delete Point removes the
+point and all shapes that depend on it, including shapes in other panels.
+One undo restores them together.
+
+Graph shortcuts work directly on the graph and in the menu. They apply
+to the panel under the pointer. Each panel has one selected grid mode.
+
+| Keys | Action |
+| --- | --- |
+| `G` / `A` / `N` | Select Grid, Axes, or None |
+| `+` / `−` | Zoom in or out |
+| `0` | Reset the center |
+| `1` | Normalise the 2D scale to equal axis units |
+| `R` | Reset the 3D camera |
+| `S` / `L` / `C` | Choose Segment, Line or Circle |
+| `P` | Add a point at the pointer, on the reference plane (`z = 0`) in 3D or on the surface in an `on(…)` panel |
+| Delete or Backspace | Delete the point under the pointer and its dependent shapes |
+| Shift+→ / Shift+↓ | Split the panel to the right or below with independent axes |
+
+Flick the equations panel to any corner or past an edge to hide it. Use
+touch anywhere on the panel, or drag the top grip with a mouse. Tap or
+drag the `y=` chip to bring it back. The panel remembers its corner.
 
 `worker/` — the Cloudflare Worker entry: serves the built app and handles
 `/api/*` routes.

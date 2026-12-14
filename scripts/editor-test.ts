@@ -88,6 +88,618 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
 
+const graphMenu = page.getByRole('menu', { name: 'Graph actions' });
+const gridModes = graphMenu.getByRole('group', { name: 'Grid mode' });
+const gridOption = (name: string) => gridModes.getByRole('menuitemradio', { name });
+const graphItem = (name: string) =>
+  graphMenu.getByRole('menuitem', { name: new RegExp('^' + name, 'i') }).or(gridOption(name));
+const splits = graphMenu.getByRole('menu', { name: 'Split Viewport' });
+const links = graphMenu.getByRole('menu', { name: 'Link Axes' });
+const linkMode = (name: string) => links.getByRole('menuitemradio', { name, exact: true });
+const selectedGrid = async (name: string) =>
+  (await gridModes.getByRole('menuitemradio', { checked: true }).count()) === 1 && (await gridOption(name).isChecked());
+async function rightClick(x: number, y: number, action?: string) {
+  await page.mouse.click(x, y, { button: 'right' });
+  await graphMenu.waitFor({ timeout: 2000 });
+  if (action) {
+    if (!(await graphItem(action).count()))
+      throw new Error(`Missing ${action} at (${x}, ${y}) in ${await graphMenu.textContent()}`);
+    await graphItem(action).click({ timeout: 2000 });
+  }
+}
+
+async function chooseSplit(x: number, y: number, name: string) {
+  await rightClick(x, y);
+  await graphItem('Split Viewport').hover({ timeout: 2000 });
+  await splits.getByRole('menuitem', { name, exact: true }).click({ timeout: 2000 });
+}
+
+await scenario('graph menu edits points and grids in place', async () => {
+  const grid = 'grid(x, y) # guide';
+  await load(page, ['a = 1', 'view(x = -5..5, ratio = 2)', grid, 'A = (a + 1, sin(0))']);
+  await rightClick(700, 250, 'Add point');
+  check('point uses the clicked position and axis ratio', (await rowTexts(page)).at(-1) === '(2, 0.5)');
+  check('added point is in the share URL', decodeURIComponent(page.url()).endsWith('(2, 0.5)'));
+  await rightClick(700, 250, 'Delete point');
+  check('deleting the new point leaves the other rows alone', (await rowTexts(page)).length === 4);
+  await page.keyboard.press('ControlOrMeta+z');
+  check('undo works immediately after a menu edit', (await rowTexts(page)).at(-1) === '(2, 0.5)');
+  await rightClick(700, 350, 'Delete point');
+  check('a pinned named point can also be deleted', !(await rowTexts(page)).some(s => s?.startsWith('A =')));
+  await rightClick(700, 350);
+  check('custom grid selects Grid alone', await selectedGrid('Grid'));
+  await gridOption('Grid').click();
+  check('selecting the active mode keeps the custom grid', (await rowTexts(page))[2] === grid);
+  await rightClick(700, 350, 'None');
+  check('None hides the grid and preserves the note', (await rowTexts(page))[2] === 'grid(off) # guide');
+  await rightClick(700, 350);
+  check('hidden grid selects None alone', await selectedGrid('None'));
+  await page.keyboard.press('g');
+  check(
+    'G restores the custom grid without adding a duplicate',
+    (await rowTexts(page))[2] === grid && (await rowTexts(page)).length === 4,
+  );
+});
+
+await scenario('the graph menu shares undo and redo with the editor', async () => {
+  await load(page, ['a = 1']);
+  const undo = graphItem('Undo');
+  const redo = graphItem('Redo');
+  await rightClick(700, 250);
+  check('Undo and Redo start disabled', (await undo.isDisabled()) && (await redo.isDisabled()));
+  const mac = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
+  check(
+    'history shortcuts match the platform',
+    (await undo.locator('kbd').textContent()) === (mac ? '⌘Z' : 'Ctrl+Z') &&
+      (await redo.locator('kbd').textContent()) === (mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'),
+  );
+  await graphItem('Add Point').click();
+  const point = (await rowTexts(page))[1];
+  await rightClick(700, 250);
+  check('an edit enables only Undo', (await undo.isEnabled()) && (await redo.isDisabled()));
+  await undo.click();
+  check('menu Undo removes the point', (await graphMenu.isHidden()) && (await rowTexts(page)).length === 1);
+  await rightClick(700, 250);
+  check('undoing the first edit enables only Redo', (await undo.isDisabled()) && (await redo.isEnabled()));
+  await redo.click();
+  check('menu Redo restores the point', !!point && (await rowTexts(page))[1] === point);
+  await rightClick(700, 250, 'Split Viewport');
+  await page.keyboard.press('ControlOrMeta+z');
+  check('Undo works inside a submenu', (await graphMenu.isHidden()) && (await rowTexts(page)).length === 1);
+  await rightClick(700, 250);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  check('Redo works with the menu open', (await graphMenu.isHidden()) && (await rowTexts(page))[1] === point);
+  await page.keyboard.press('ControlOrMeta+z');
+  await rightClick(700, 250, 'Axes');
+  await rightClick(700, 250);
+  check('a different edit clears Redo', await redo.isDisabled());
+  await page.keyboard.press('Escape');
+  await caretTo(page, 0, 5);
+  await page.keyboard.type('2');
+  await rightClick(700, 250, 'Undo');
+  check('menu Undo also reverses typing in the editor', (await rowTexts(page))[0] === 'a = 1');
+  await page.keyboard.press('Control+y');
+  check('Ctrl+Y redoes the same edit', (await rowTexts(page))[0] === 'a = 12');
+});
+
+await scenario('undo a menu zoom without a written view or camera', async () => {
+  await load(page, ['a = 1', '--- right', '(1, 2, 3)']);
+  const state = () =>
+    page.evaluate(() => {
+      const [left, right] = (window as any).__eq.panels;
+      return { scale: left.view.upp, radius: right.camera.radius };
+    });
+  const initial = await state();
+  await rightClick(400, 350, 'Zoom In');
+  await rightClick(750, 350, 'Zoom Out');
+  await rightClick(400, 350, 'Undo');
+  const one = await state();
+  check(
+    'Undo targets the last action across viewports',
+    one.scale === initial.scale / 2 && one.radius === initial.radius,
+  );
+  await rightClick(750, 350, 'Undo');
+  check('Undo restores the original 2D zoom', (await state()).scale === initial.scale);
+  await rightClick(400, 350, 'Reset Center');
+  await rightClick(750, 350, 'Redo');
+  await rightClick(750, 350, 'Redo');
+  const both = await state();
+  check(
+    'an unchanged reset preserves both redo steps',
+    both.scale === initial.scale / 2 && both.radius === initial.radius * 2,
+  );
+});
+
+await scenario('graph shortcuts target the pointer and leave the editor alone', async () => {
+  await load(page, ['a = 1', 'view(x = -5..5, ratio = 2)']);
+  await page.mouse.click(700, 250);
+  await page.keyboard.press('p');
+  check('P adds a point under the pointer', (await rowTexts(page)).at(-1) === '(2, 0.5)');
+  await page.keyboard.press('Delete');
+  check('Delete removes the point under the pointer', (await rowTexts(page)).length === 2);
+  await page.keyboard.press('+');
+  const view = () => page.evaluate(() => (window as any).__eq.panels[0].view);
+  check('plus zooms at the pointer', (await view()).cx === 1 && (await view()).upp === 0.005);
+  await page.keyboard.press('-');
+  check('minus keeps the same anchor', (await view()).cx === 0 && (await view()).upp === 0.01);
+  await page.keyboard.press('=');
+  await page.keyboard.press('0');
+  await page.keyboard.press('1');
+  check('0 and 1 reset the center and scale', (await view()).cx === 0 && (await view()).ratio === 1);
+  await page.keyboard.press('a');
+  await rightClick(700, 250);
+  check('A selects Axes alone', await selectedGrid('Axes'));
+  await page.keyboard.press('a');
+  check('repeating A keeps the axes visible', (await rowTexts(page)).at(-1) === 'grid(axes)');
+  await page.keyboard.press('n');
+  await rightClick(700, 250);
+  check('N selects None alone', await selectedGrid('None'));
+  await page.keyboard.press('n');
+  await page.keyboard.press('ControlOrMeta+z');
+  check('reselecting None adds no undo step', (await rowTexts(page)).at(-1) === 'grid(axes)');
+  await rightClick(700, 250);
+  check('the menu displays the key for zoom', (await graphItem('Zoom In').locator('kbd').innerText()) === '+');
+  await page.keyboard.press('Shift+ArrowRight');
+  check('split shortcut works in the menu', (await rowTexts(page)).at(-2) === '--- right');
+  await page.keyboard.type('gap01');
+  check('typing shortcut keys in the editor does not trigger graph actions', (await rowTexts(page)).at(-1) === 'gap01');
+  await page.mouse.move(750, 350);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(450, 450, { steps: 4 });
+  await page.mouse.up({ button: 'right' });
+  check(
+    'right-drag across 2D panels leaves the view alone',
+    (await graphMenu.isHidden()) && (await page.evaluate(() => (window as any).__eq.panels[1].view.cx === 0)),
+  );
+});
+
+await scenario('graph menu acts on the clicked viewport', async () => {
+  await load(page, ['a = 1', 'view(x = -4..6, ratio = 2)']);
+  await rightClick(700, 350, 'Zoom in');
+  const view = () => page.evaluate(() => (window as any).__eq.panels[0].view);
+  const zoomed = await view();
+  check('zoom in anchors the clicked coordinate', zoomed.cx === 2 && zoomed.upp === 0.005 && zoomed.ratio === 2);
+  await rightClick(700, 350, 'Zoom out');
+  check('zoom out reverses zoom in', (await view()).cx === 1 && (await view()).upp === 0.01);
+  await rightClick(700, 350, 'Reset center');
+  check('reset center keeps scale', (await view()).cx === 0 && (await view()).ratio === 2);
+  await rightClick(700, 350, 'Normalise scale');
+  check(
+    'normalise restores equal units in the view row',
+    (await view()).ratio === 1 && !(await rowTexts(page))[1]?.includes('ratio'),
+  );
+  await chooseSplit(700, 350, 'Split Right');
+  await page.keyboard.type('y = x');
+  check('split makes an editable new viewport', (await rowTexts(page)).slice(-2).join(';') === '--- right;y = x');
+  await rightClick(750, 350, 'Axes');
+  await rightClick(400, 350, 'Add point');
+  const rows = await rowTexts(page);
+  check(
+    'row edits stay on their side of the divider',
+    rows.slice(-4).join(';') === '(1.5, 0);--- right;y = x;grid(axes)',
+    String(rows),
+  );
+  await chooseSplit(400, 350, 'Split Below');
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__eq?.panels.length === 3, undefined, { timeout: 3000 });
+  const boxes = await page.evaluate(() => (window as any).__eq.panels.map((p: any) => p.layout.rect));
+  check(
+    'splitting the left tile leaves the right tile intact after reload',
+    boxes[1].h === 700 && boxes[2].x === 0 && boxes[2].y === 350,
+  );
+});
+
+await scenario('split and navigate the submenus with the keyboard', async () => {
+  await load(page, ['a = 1', 'view(x = -5..5)']);
+  await rightClick(995, 695);
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  const box = (await splits.boundingBox())!;
+  check(
+    'the split submenu fits at the lower right',
+    box.x >= 0 && box.x + box.width <= 1000 && box.y + box.height <= 700,
+  );
+  check('2D offers all six split choices', (await splits.getByRole('menuitem').count()) === 6);
+  await page.keyboard.press('ArrowLeft');
+  check(
+    'Left returns to Split Viewport',
+    (await splits.isHidden()) && (await graphItem('Split Viewport').evaluate(el => el === document.activeElement)),
+  );
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  check('Escape closes one level', (await graphMenu.isVisible()) && (await splits.isHidden()));
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  check('keyboard chooses a side-by-side split sharing Y', (await rowTexts(page)).at(-2) === '--- right, shared y');
+  await rightClick(750, 350, 'Link Axes');
+  check(
+    'the new panel has one selected mode',
+    (await links.getByRole('menuitemradio', { checked: true }).count()) === 1 &&
+      (await linkMode('Shared Y').isChecked()),
+  );
+  await page.keyboard.press('Shift+ArrowDown');
+  check('the original shortcut still makes an independent split', (await rowTexts(page)).at(-2) === '--- below');
+});
+
+await scenario('share axes, change the link from either side, and unlink', async () => {
+  await load(page, ['a = 1', 'view(x = -5..5)']);
+  await chooseSplit(600, 300, 'Split Below, Share X');
+  await page.keyboard.type('y = x');
+  check('stacked views share X in the URL', decodeURIComponent(page.url()).includes('--- below, shared x'));
+  const views = () => page.evaluate(() => (window as any).__eq.panels.map((p: any) => p.view));
+  const pan = async () => {
+    await page.mouse.move(620, 520);
+    await page.mouse.down();
+    await page.mouse.move(670, 550, { steps: 3 });
+    await page.mouse.up();
+  };
+  await pan();
+  const [top, bottom] = await views();
+  check(
+    'panning the bottom moves only the shared center in the top',
+    top.cx === bottom.cx && top.cx !== 0 && top.cy === 0 && bottom.cy !== 0,
+  );
+  await rightClick(620, 200, 'Zoom In');
+  const [zoomed, linked] = await views();
+  check('zoom from the top keeps the shared scale', zoomed.upp === top.upp / 2 && linked.upp === zoomed.upp);
+  await rightClick(620, 200, 'Link Axes');
+  check('the original panel can edit its link', await linkMode('Shared X').isChecked());
+  await linkMode('Shared Both').click();
+  check('shared both updates the existing divider', (await rowTexts(page))[2] === '--- below, shared xy');
+  await page.keyboard.press('ControlOrMeta+z');
+  check('undo restores shared X', (await rowTexts(page))[2] === '--- below, shared x');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await page.waitForFunction(() => decodeURIComponent(location.pathname).includes('shared xy'), undefined, {
+    timeout: 2500,
+  });
+  await page.reload();
+  await page.waitForSelector('.eq-line');
+  await pan();
+  const [first, second] = await views();
+  check('both axes still move together after reload', first.cx === second.cx && first.cy === second.cy);
+  await rightClick(620, 500, 'Link Axes');
+  await linkMode('Independent').click();
+  check('unlink keeps the split', (await rowTexts(page))[2] === '--- below');
+  await pan();
+  const [still, moved] = await views();
+  check('unlinked panels pan separately', still.cx === first.cx && moved.cx !== still.cx);
+});
+
+await scenario('edit one of several linked splits without losing divider options', async () => {
+  await load(page, ['a = 1', '--- right 40%, shared x # side', 'y = x']);
+  await chooseSplit(450, 330, 'Split Below, Share Both');
+  check('sharing targets the original tile', (await rowTexts(page)).at(-2) === '--- below, panel 1, shared xy');
+  await rightClick(450, 200, 'Link Axes');
+  const side = links.getByRole('group', { name: 'Panel 2' });
+  const lower = links.getByRole('group', { name: 'Panel 3' });
+  check(
+    'each linked neighbor has its own radio selection',
+    (await side.getByRole('menuitemradio', { name: 'Shared X' }).isChecked()) &&
+      (await lower.getByRole('menuitemradio', { name: 'Shared Both' }).isChecked()),
+  );
+  await side.getByRole('menuitemradio', { name: 'Shared Y' }).click();
+  const rows = await rowTexts(page);
+  check(
+    'changing one link preserves size, note and other links',
+    rows[1] === '--- right 40%, shared y # side' && rows[3] === '--- below, panel 1, shared xy',
+  );
+});
+
+await scenario('the submenu leaves the trigger clickable on a narrow screen', async () => {
+  try {
+    await page.setViewportSize({ width: 390, height: 670 });
+    await load(page, ['a = 1', 'view(x = -5..5)']);
+    await rightClick(335, 527, 'Split Viewport');
+    const box = (await splits.boundingBox())!;
+    const parent = (await graphItem('Split Viewport').boundingBox())!;
+    check('the popup avoids its parent row', box.y + box.height <= parent.y || box.y >= parent.y + parent.height);
+    await splits.getByRole('menuitem', { name: 'Split Right, Share Both' }).click({ timeout: 2000 });
+    check('the compact submenu splits with both axes linked', (await rowTexts(page)).at(-2) === '--- right, shared xy');
+  } finally {
+    await page.setViewportSize({ width: 1000, height: 700 });
+  }
+});
+
+await scenario('delete a nested viewport, undo, redo and remove the last split', async () => {
+  const rows = ['a = 1', 'y = x', '--- right', 'grid(axes)', 'y = 2x', '--- below', 'y = 3x'];
+  await load(page, rows);
+  await rightClick(750, 180, 'Delete Viewport');
+  const remaining = 'a = 1;y = x;--- right;y = 3x';
+  check('removes just the clicked viewport and its rows', (await rowTexts(page)).join(';') === remaining);
+  await page.waitForFunction(() => (window as any).__eq.panels[1].layout.rect.h === 700, undefined, { timeout: 2000 });
+  await page.keyboard.press('ControlOrMeta+z');
+  check('one undo restores the nested viewport and its rows', (await rowTexts(page)).join(';') === rows.join(';'));
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  check('redo removes the same viewport', (await rowTexts(page)).join(';') === remaining);
+  await rightClick(750, 500, 'Delete Viewport');
+  check('deleting the last split leaves a single graph', (await rowTexts(page)).join(';') === 'a = 1;y = x');
+  await rightClick(750, 500);
+  check('the only viewport cannot be deleted', await graphItem('Delete Viewport').isDisabled());
+  await page.keyboard.press('Escape');
+});
+
+await scenario('delete the original viewport without losing another split', async () => {
+  await load(page, ['y = x', '--- right 40% # note', 'a = 1', 'y = 2x', '--- below, panel 1', 'y = 3x']);
+  await rightClick(430, 190, 'Delete Viewport');
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__eq?.panels.length === 2, undefined, { timeout: 3000 });
+  const boxes = await page.evaluate(() => (window as any).__eq.panels.map((p: any) => p.layout.rect));
+  check('the lower panel fills the left side after reload', boxes[0].h === 700 && boxes[1].x === 600);
+  check(
+    'the other split keeps its rows and note',
+    (await rowTexts(page)).join(';') === 'y = 3x;--- right 40% # note;a = 1;y = 2x',
+  );
+});
+
+await scenario('delete an inset or its host', async () => {
+  await load(page, ['a = 1', 'y = x', '--- inset top right 35% # detail', 'y = 2x']);
+  await rightClick(850, 100, 'Delete Viewport');
+  check('right-click inside the inset deletes only the inset', (await rowTexts(page)).join(';') === 'a = 1;y = x');
+  await page.keyboard.press('ControlOrMeta+z');
+  await rightClick(550, 500, 'Delete Viewport');
+  check(
+    'the last inset becomes the main viewport and keeps its note',
+    (await rowTexts(page)).join(';') === '# detail;y = 2x',
+  );
+});
+
+await scenario('undo viewport deletion restores windows, seeds and cameras without rows', async () => {
+  await load(page, ['a = 1', '(1, 2, 3)', '--- right', '(-y, x)']);
+  await rightClick(400, 400, 'Zoom In');
+  await rightClick(820, 320, 'Zoom In');
+  await page.mouse.click(700, 400);
+  const state = () =>
+    page.evaluate(() =>
+      (window as any).__eq.panels.map((p: any) => ({
+        cx: p.view.cx,
+        zoom: p.view.upp,
+        seeds: p.drops,
+        radius: p.camera.radius,
+      })),
+    );
+  const [left, right] = await state();
+  await rightClick(400, 400, 'Delete Viewport');
+  const [expanded] = await state();
+  check(
+    'the expanded graph keeps its zoom and seed',
+    expanded.cx !== 0 && expanded.zoom === right.zoom && expanded.seeds.length === 1,
+  );
+  await page.keyboard.press('ControlOrMeta+z');
+  const [camera, field] = await state();
+  check(
+    'undo restores the 3D camera separately from the 2D window',
+    camera.radius === left.radius && camera.seeds.length === 0 && field.zoom === right.zoom && field.seeds.length === 1,
+  );
+});
+
+await scenario('graph menu respects locks and mapped axes', async () => {
+  await load(page, ['a = 1', 'view(x = 1..100, x = 10^X, locked)']);
+  await rightClick(997, 697);
+  const box = (await graphMenu.boundingBox())!;
+  check(
+    'menu stays inside the viewport',
+    box.x >= 0 && box.y >= 0 && box.x + box.width <= 1000 && box.y + box.height <= 700,
+  );
+  check(
+    'locked views disable movement',
+    (await graphItem('Zoom in').isDisabled()) && (await graphItem('Reset center').isDisabled()),
+  );
+  await page.keyboard.press('Escape');
+  check('Escape dismisses the menu', await graphMenu.isHidden());
+  const before = await rowTexts(page);
+  await page.keyboard.press('+');
+  check('zoom shortcut respects a locked view', (await rowTexts(page))[1] === before[1]);
+  await page.keyboard.press('Shift+F10');
+  await page.keyboard.press('Enter');
+  check('keyboard action writes world coordinates on mapped axes', (await rowTexts(page)).at(-1) === '(10, 0)');
+});
+
+await scenario('right click and right drag in 3D', async () => {
+  await load(page, ['a = 1', '(1, 2, 3)', 'camera(0.4, 0.5, 10)']);
+  await rightClick(500, 350, 'Split Viewport');
+  check('3D offers only independent splits', (await splits.getByRole('menuitem').count()) === 2);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await rightClick(500, 350, 'Add point');
+  check('3D point lands on the reference plane', (await rowTexts(page)).at(-1) === '(0, 0, 0)');
+  await rightClick(500, 350, 'Delete point');
+  await page.mouse.move(650, 350);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(700, 400, { steps: 5 });
+  await page.mouse.up({ button: 'right' });
+  check(
+    'right drag neither pans nor opens the menu in 3D',
+    (await graphMenu.isHidden()) && (await rowTexts(page))[2] === 'camera(0.4, 0.5, 10)',
+  );
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await page.mouse.move(650, 350, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  check('Shift-drag still pans in 3D', (await rowTexts(page))[2]?.includes('10, (') === true);
+  await rightClick(700, 400, 'Reset center');
+  check('reset center preserves 3D zoom and angles', (await rowTexts(page))[2] === 'camera(0.4, 0.5, 10)');
+  await page.keyboard.press('r');
+  check('R resets the 3D camera', (await rowTexts(page))[2]?.endsWith(', 14)') === true);
+});
+
+await scenario('point picking on a surface and in a list', async () => {
+  await load(page, ['a = 1', 'on((X, Y, Z) = (x, y, 0), x = -5..5, y = -5..5)']);
+  await rightClick(500, 350, 'Add point');
+  check('surface points use the two surface coordinates', (await rowTexts(page)).at(-1) === '(0, 0)');
+  await rightClick(500, 350, 'Delete point');
+  check('deleting a surface point keeps the surface', (await rowTexts(page)).length === 2);
+  const list = '[(0, 0), (1, 1)]';
+  await load(page, ['a = 1', 'view(x = -5..5)', list]);
+  await rightClick(500, 350);
+  check('one dot cannot delete the whole point list', (await graphItem('Delete point').count()) === 0);
+  await page.mouse.click(850, 600);
+  check('clicking outside closes the menu', await graphMenu.isHidden());
+  await rightDrag(508, 352, 603, 242);
+  await page.keyboard.press('s');
+  check(
+    'snapping to dots takes their coordinates and leaves the list intact',
+    (await rowTexts(page)).slice(2).join(';') === [list, 'A = (0, 0)', 'B = (1, 1)', 'segment(A, B)'].join(';'),
+  );
+});
+
+async function rightDrag(x: number, y: number, toX: number, toY: number) {
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(toX, toY, { steps: 5 });
+  await page.mouse.up({ button: 'right' });
+}
+
+await scenario('right-drag snaps both ends before choosing a shape', async () => {
+  const rows = ['a = 1', 'view(x = -5..5, ratio = 2)', 'A = (a + 1, sin(0))', 'B = (0, 0.5)'];
+  await load(page, rows);
+  await rightDrag(509, 254, 692, 356);
+  await graphMenu.waitFor({ timeout: 2000 });
+  check('drag offers just the three shapes', (await graphMenu.getByRole('menuitem').count()) === 3);
+  await graphItem('Circle').hover({ timeout: 2000 });
+  check('preview leaves the document untouched', String(await rowTexts(page)) === String(rows));
+  await page.keyboard.press('Escape');
+  check('cancelling the picker adds no rows', (await graphMenu.isHidden()) && (await rowTexts(page)).length === 4);
+  await rightDrag(509, 254, 692, 356);
+  await page.keyboard.press('c');
+  check(
+    'the circle stays linked to both snapped points, including a pinned point',
+    (await rowTexts(page)).slice(4).join(';') === 'circle(B, distance(B, A))',
+  );
+  check('the circle is shareable', decodeURIComponent(page.url()).endsWith('circle(B, distance(B, A))'));
+  await page.mouse.move(500, 250);
+  await page.mouse.down();
+  await page.mouse.move(600, 250, { steps: 3 });
+  await page.mouse.up();
+  check('the center is still draggable', (await rowTexts(page))[3] === 'B = (1, 0.5)');
+  check(
+    'the circle compiles after moving the center',
+    await page.evaluate(() => {
+      const row = (window as any).__eq.equations.at(-1);
+      return !row.error && row.cpu?.type === 'implicit2d';
+    }),
+  );
+});
+
+await scenario('choose a shape first, then click to finish', async () => {
+  const rows = ['a = 1', 'view(x = -5..5)', 'A = (0, 0)', '(2, 1) # keep'];
+  await load(page, rows);
+  await rightClick(507, 345, 'Line');
+  const hint = page.locator('#construction-hint');
+  await page.mouse.move(694, 243);
+  check('choosing a tool starts a preview', (await hint.isVisible()) && String(await rowTexts(page)) === String(rows));
+  await page.mouse.click(694, 243);
+  check(
+    'the next click reuses a bare point and keeps its note',
+    (await hint.isHidden()) && (await rowTexts(page)).slice(3).join(';') === 'B = (2, 1) # keep;line(A, B)',
+  );
+  await page.keyboard.press('ControlOrMeta+z');
+  check('one undo restores the original point and removes the line', String(await rowTexts(page)) === String(rows));
+  await page.mouse.click(600, 450);
+  await page.keyboard.press('s');
+  await page.mouse.move(800, 350);
+  check('S starts a segment directly', await hint.isVisible());
+  await page.keyboard.press('Escape');
+  check('Escape cancels placement', (await hint.isHidden()) && String(await rowTexts(page)) === String(rows));
+  await rightDrag(496, 350, 506, 354);
+  check(
+    'two snaps to the same point do nothing',
+    (await graphMenu.isHidden()) && String(await rowTexts(page)) === String(rows),
+  );
+  await page.mouse.move(600, 450);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(800, 350);
+  await page.keyboard.press('Escape');
+  await page.mouse.up({ button: 'right' });
+  check('Escape during a drag suppresses the picker', await graphMenu.isHidden());
+  await rightDrag(700, 250, 990, 690);
+  const picker = (await graphMenu.boundingBox())!;
+  check(
+    'the picker leaves the endpoint visible near a corner',
+    picker.x + picker.width < 980 && picker.y + picker.height < 680,
+  );
+  await graphItem('Line').hover({ timeout: 2000 });
+  await page.keyboard.press('Enter');
+  check('Enter accepts the hovered preview', (await rowTexts(page)).at(-1) === 'line(B, C)');
+});
+
+await scenario('new geometry is local to its panel and can snap to earlier drawings', async () => {
+  const rows = ['a = 1', 'view(x = -5..5)', '--- right', 'A = (1, 1)'];
+  await load(page, rows);
+  await rightDrag(350, 350, 450, 450);
+  await page.keyboard.press('Enter');
+  const segment = (await rowTexts(page)).slice(2);
+  check(
+    'a segment adds two fresh handles before the divider',
+    segment.join(';') === 'B = (2, 0);C = (4, -2);segment(B, C);--- right;A = (1, 1)',
+    String(segment),
+  );
+  await rightDrag(359, 349, 444, 445);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  check('the next line shares those handles', (await rowTexts(page))[5] === 'line(B, C)');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  check('each drawing is one undo step', String(await rowTexts(page)) === String(rows));
+});
+
+await scenario('deleting a handle removes its shapes in one edit', async () => {
+  const rows = ['a = 1', 'view(x = -5..5)'];
+  await load(page, rows);
+  await rightDrag(500, 350, 700, 350);
+  await page.keyboard.press('s');
+  await rightDrag(700, 350, 500, 350);
+  await page.keyboard.press('c');
+  const drawn = await rowTexts(page);
+  check('the shared point sets the circle radius', drawn.at(-1) === 'circle(B, distance(B, A))');
+  await rightClick(500, 350, 'Delete Point');
+  const remaining = [...rows, 'B = (2, 0)'];
+  check('the segment and circle go with A, leaving B', String(await rowTexts(page)) === String(remaining));
+  check('the share URL drops both shapes', !/segment|circle/.test(decodeURIComponent(page.url())));
+  await page.keyboard.press('ControlOrMeta+z');
+  check('one undo restores the point and both shapes', String(await rowTexts(page)) === String(drawn));
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  check('redo removes them together', String(await rowTexts(page)) === String(remaining));
+  await rightDrag(600, 500, 800, 430);
+  await page.keyboard.press('l');
+  check(
+    'reusing A cannot revive old shapes',
+    (await rowTexts(page)).slice(remaining.length).join(';') === 'A = (1, -1.5);C = (3, -0.8);line(A, C)',
+  );
+});
+
+await scenario('point deletion follows geometry dependencies across panels', async () => {
+  const keep = ['a = 1', 'view(x = -5..5)', 'B = (0, 0)', 'AA = (1, 1)', '--- right', 'segment(B, AA) # A'];
+  await load(page, [
+    ...keep.slice(0, 4),
+    'A = (3, -2)',
+    'line(A, B)',
+    ...keep.slice(4),
+    'polygon(A, B, AA)',
+    'circle(B, distance(AA, A))',
+    'vector(B, midpoint(A, AA))',
+  ]);
+  await page.mouse.click(400, 450);
+  await page.keyboard.press('Delete');
+  check('Delete follows references, ignoring similar names and notes', String(await rowTexts(page)) === String(keep));
+  await page.reload();
+  await page.waitForSelector('.eq-line');
+  check('only independent geometry remains after reload', String(await rowTexts(page)) === String(keep));
+});
+
+await scenario('delete only shapes that depend on the point', async () => {
+  const keep = ['a = 1', 'view(x = -5..5)', 'B = (2, 1)', 'R = distance(A, B)', 'y = A_x + x', 'circle(B, 2)'];
+  await load(page, ['A = (0, 0)', ...keep, 'circle(B, R)']);
+  check('the radius is valid before deleting A', (await page.locator('.eq-line.invalid').count()) === 0);
+  await rightClick(500, 350, 'Delete Point');
+  check(
+    'deletion follows the radius through a definition and leaves non-shape formulas editable',
+    String(await rowTexts(page)) === String(keep),
+  );
+});
+
 // --- events originating in slider widgets must not edit the document ---
 
 await load(page, ['a = 1', 'y = sin(a x)']);

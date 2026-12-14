@@ -499,7 +499,7 @@ function advanceSpin() {
 }
 
 /** Where a new viewport row for panel p goes: the end of the panel's rows. */
-function panelRowEnd(p: Panel): number {
+export function panelRowEnd(p: Panel): number {
   const i = panels.indexOf(p);
   const next = equations.findIndex(e => (e.panel ?? 0) > i);
   return next < 0 ? equations.length : next;
@@ -1428,7 +1428,7 @@ export function render() {
     // A graph has no coordinates to grid: a panel of graphs draws none unless asked.
     const graphs =
       rows.some(e => e.cpu!.type === 'graph') && rows.every(e => ['graph', 'value', 'note'].includes(e.cpu!.type));
-    const gridMode = panel.grid
+    panel.gridMode = panel.grid
       ? panel.grid.mode === 'off'
         ? 'off'
         : panel.grid.mode === 'axes'
@@ -1440,7 +1440,7 @@ export function render() {
     const maps = panelMaps(panel);
     const frame: Frame = {
       vp: { x: r.x, y: canvas.height - r.y - r.h, w: r.w, h: r.h },
-      grid: gridMode,
+      grid: panel.gridMode,
       lattice: !!panel.lattice,
       ...(maps ? { maps } : {}),
     };
@@ -1452,6 +1452,8 @@ export function render() {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     }
     const grabs: Grabbable[] = [];
+    panel.pointRows.length = 0;
+    panel.dots = [];
     renderPanel(panel, index, rows, frame, box, grabs);
     panel.grabs = app.grabbable = grabs;
   }
@@ -1782,14 +1784,19 @@ export function render() {
           }
           case 'point': {
             const p = samplePoint(eq);
-            if (p)
+            if (p) {
+              const start = scene.points.length;
               scene.points.push({
                 pos: [p[0], p[1], p[2] ?? 0],
                 color,
                 label: eq.def && writtenName(eq.def.name),
                 group: eq,
               });
-            break;
+              if (mark) carry(mark);
+              if (!eq.familyParent && scene.points[start])
+                panel.pointRows.push({ row: eq, pos: scene.points[start].pos });
+            }
+            continue;
           }
           case 'system':
             if (plot.parametric) {
@@ -1818,6 +1825,8 @@ export function render() {
           const mark = markScene(scene);
           scene.points.push({ pos: [px, py, 0], color: baseColor(eq), label: writtenName(eq.def.name), group: eq });
           carry(mark);
+          if (!eq.def.draw && scene.points[mark.points])
+            panel.pointRows.push({ row: eq, pos: scene.points[mark.points].pos });
           // Dragged along the surface, in x and y (see surfaceAt); not by a
           // slider the surface itself reads, which would move it under the drag.
           const set = defPointWriter(eq, surfaceReads(surface));
@@ -1845,6 +1854,7 @@ export function render() {
         curves: [],
       };
       const extras: Overlay2D = { points: [], polylines: [], bars: [], clouds: [] };
+      panel.dots = extras.points;
       // A lattice panel's labels: its axes, and the values of the cells in
       // view once they are big enough to print (docs/discrete.md).
       const lattice: LatticeLabels = { axes: panel.lattice?.axes ?? ['x', 'y'], values: [] };
@@ -1917,6 +1927,17 @@ export function render() {
               ? (sx, sy) => set(...dragToPlane(plane, sx, sy))
               : (sx, sy) => set(dragTo(maps.x, sx, 0), dragTo(maps.y, sy, 1)),
           });
+        }
+      };
+      // A plane map may show a point more than once. Keep each copy as a
+      // menu target, but never offer to delete a family for one of its dots.
+      const carryPoint = (eq: Equation, mark: ReturnType<typeof since>) => {
+        const start = extras.points.length - 1;
+        carry(mark);
+        if (eq.familyParent || (eq.def?.kind === 'const' && eq.def.draw)) return;
+        for (let i = start; i < extras.points.length; i++) {
+          const { x, y } = extras.points[i];
+          panel.pointRows.push({ row: eq, pos: [x, y] });
         }
       };
       for (const eq of rows) {
@@ -2129,7 +2150,8 @@ export function render() {
               r: set ? undefined : PINNED_DOT_R,
             });
             if (set) grabs.push({ key, x: p[0], y: p[1], edits: true, set });
-            break;
+            carryPoint(eq, mark);
+            continue;
           }
           case 'vlist': {
             // Numbers on the number line, copies stacked (lib/plot.ts dotPlot).
@@ -2429,7 +2451,7 @@ export function render() {
           r: set ? undefined : PINNED_DOT_R,
         });
         if (set) grabs.push({ key, x: px, y: py, edits: true, set });
-        carry(mark);
+        carryPoint(eq, mark);
       }
       // A seed is one grabbable point however many fields trace a curve from it.
       if (layers.vfields.length) {

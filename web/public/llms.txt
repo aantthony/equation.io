@@ -1611,12 +1611,15 @@ panel under the pointer.
   top right). A bare `---` splits along the longer side.
 - A size gives the new panel's share: `--- below 30%` (default 50%; an
   inset defaults to 35% of its host's width and height).
-- Each split divides the most recent tiled panel, so a 3D scene with two 2D
-  panels stacked on its right is `--- right 40%` then `--- below`.
+- Each split divides the most recent tiled panel by default. After
+  `--- right 40%`, use `--- below` to split the right panel or
+  `--- below, panel 1` to split the left one. Number panels from 1 in
+  document order. Insets count in the numbering but cannot be split.
 - `shared x` locks the panel's x axis to the panel it split from: same center
   and scale, so stacked plots line up column for column, and panning either
   pans both. Its `view(y = lo..hi)` then frames y alone. `shared y` does the
-  same for rows (side-by-side panels at the same height).
+  same for rows (side-by-side panels at the same height). `shared xy` links
+  both axes, as in `--- right, shared xy`. Omit `shared` for independent views.
 - A function over its derivative:
   `f(x) = x^3 - 3x; y = f(x); --- below 40%, shared x; view(y = -4..10); y = d/dx f(x)`
 - A 3D surface beside its contour map:

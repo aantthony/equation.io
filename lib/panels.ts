@@ -12,10 +12,11 @@
  *
  * A bare `---` splits along the longer side, so a two-panel graph sits side
  * by side on a wide screen and stacked on a phone. Splits tile: each one
- * divides the most recent tiled panel (the tmux rule), so a 3D scene on the
+ * divides the most recent tiled panel by default, so a 3D scene on the
  * left with two 2D panels stacked on its right is `--- right 40%` then
- * `--- below`. Insets float over the most recent tiled panel and are placed
- * after tiling, against that panel's final box.
+ * `--- below`. `--- below, panel 1` would split the left panel instead.
+ * Insets float over their host panel and are placed after tiling, against
+ * that panel's final box.
  *
  * `shared x` keeps the panel's x axis locked to the one it split from —
  * same center and scale, so stacked panels line up column for column, and
@@ -25,11 +26,14 @@ import { parseExpr } from './expr.ts';
 
 export type SplitPlace = 'right' | 'left' | 'below' | 'above' | 'inset';
 export type InsetCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type SharedAxes = '' | 'x' | 'y' | 'xy';
 
 export interface SplitSpec {
   kind: 'split';
   /** Where the new panel goes; undefined splits along the longer side. */
   place?: SplitPlace;
+  /** Explicit host, numbered from 1 in document order (including insets). */
+  panel?: number;
   corner?: InsetCorner;
   /** The new panel's share of the panel it splits (or, for an inset, of its host's width and height). */
   size?: number;
@@ -72,7 +76,10 @@ export function parseDividerRow(text: string): SplitSpec | null {
     .toLowerCase()
     .split(/[\s,]+/)
     .filter(Boolean);
-  if (tokens.length && !WORDS.has(tokens[0]) && !SIZE_RE.test(tokens[0]) && !CORNER_RE.test(tokens[0])) return null;
+  // A bare "panel" can still be a variable under negation.
+  const numbered = tokens[0] === 'panel' && /^\d+$/.test(tokens[1] ?? '');
+  if (tokens.length && !numbered && !WORDS.has(tokens[0]) && !SIZE_RE.test(tokens[0]) && !CORNER_RE.test(tokens[0]))
+    return null;
   const spec: SplitSpec = { kind: 'split' };
   let vertical: 'top' | 'bottom' | undefined;
   let horizontal: 'left' | 'right' | undefined;
@@ -108,6 +115,10 @@ export function parseDividerRow(text: string): SplitSpec | null {
         throw new Error('shared names the axes the panels share: shared x, shared y.');
       spec.shared ??= {};
       while (axes.test(tokens[i + 1] ?? '')) for (const axis of tokens[++i]) spec.shared[axis as 'x' | 'y'] = true;
+    } else if (tok === 'panel') {
+      if (spec.panel !== undefined) throw new Error('A divider names its panel twice.');
+      if (!/^[1-9]\d*$/.test(tokens[i + 1] ?? '')) throw new Error('Give the panel number, like --- below, panel 1.');
+      spec.panel = Number(tokens[++i]);
     } else throw new Error(`"${tok}" is not a divider option. ${DIVIDER_USAGE}`);
   }
   if (inset) {
@@ -127,6 +138,17 @@ export function isDividerRow(text: string): boolean {
   } catch {
     return true;
   }
+}
+
+/** Change only the sharing option of a valid divider (without its note).
+ *  The parser accepts shared x y, shared xy and even repeated shared clauses. */
+export function withSharedAxes(divider: string, axes: SharedAxes): string {
+  const base = divider
+    .trimEnd()
+    .replace(/[\s,]*shared(?:[\s,]+[xy]+(?=[\s,]|$))+/gi, '')
+    .replace(/^(\s*-{3,}),\s*/, '$1 ');
+  if (!axes) return base;
+  return `${base}${/^\s*-+$/.test(base) ? '' : ','} shared ${axes}`;
 }
 
 const GRID_RE = /^\s*grid\s*\(([\s\S]*)\)\s*$/;
@@ -214,11 +236,13 @@ export function layoutPanels(splits: readonly SplitSpec[], w: number, h: number,
   let tile = 0;
   for (const s of splits) {
     const shared = { x: !!s.shared?.x, y: !!s.shared?.y };
+    const target = s.panel === undefined ? tile : s.panel - 1;
+    const hostIndex = out[target] && !out[target].inset ? target : tile;
     if (s.place === 'inset') {
-      out.push({ rect: { x: 0, y: 0, w: 0, h: 0 }, host: tile, inset: true, shared });
+      out.push({ rect: { x: 0, y: 0, w: 0, h: 0 }, host: hostIndex, inset: true, shared });
       continue;
     }
-    const region = out[tile].rect;
+    const region = out[hostIndex].rect;
     const place = s.place ?? (region.w >= region.h ? 'right' : 'below');
     const f = s.size ?? 0.5;
     const across = place === 'right' || place === 'left';
@@ -238,8 +262,8 @@ export function layoutPanels(splits: readonly SplitSpec[], w: number, h: number,
       if (place === 'below') rect.y = region.y + rest;
       else host.y = region.y + size;
     }
-    out[tile].rect = host;
-    out.push({ rect, host: tile, inset: false, shared });
+    out[hostIndex].rect = host;
+    out.push({ rect, host: hostIndex, inset: false, shared });
     tile = out.length - 1;
   }
   splits.forEach((s, k) => {
@@ -267,6 +291,50 @@ export function linkRoot(layout: readonly PanelLayout[], i: number, axis: 'x' | 
   for (let guard = 0; guard < layout.length && layout[k].shared[axis] && layout[k].host !== k; guard++)
     k = layout[k].host;
   return k;
+}
+
+/** Collapse the last split of the deleted tile, so the tile beside it
+ *  takes its space. Return the surviving panels in document order with
+ *  their new divider text. The first panel has no divider. */
+export function withoutPanel(
+  layout: readonly PanelLayout[],
+  dividers: readonly string[],
+  deleted: number,
+): { source: number; divider: string }[] {
+  if (layout.length < 2 || !layout[deleted]) return dividers.map((divider, source) => ({ source, divider }));
+  let collapse = deleted;
+  for (let i = deleted + 1; i < layout.length; i++) {
+    if (layout[i].host === deleted && !layout[i].inset) collapse = i;
+  }
+  // If only insets remain, the first one becomes the main view.
+  if (collapse === 0) collapse = 1;
+  const slots = layout.map((_, i) => i).filter(i => i !== collapse);
+  const source = (slot: number) => (slot === deleted ? collapse : slot);
+  let lastTile = 0;
+  return slots.map((slot, index) => {
+    const from = source(slot);
+    if (!index) return { source: from, divider: '' };
+    // Retarget children of the collapsed divider and renumber later hosts.
+    const oldHost = layout[slot].host;
+    const host = slots.indexOf(oldHost === collapse ? layout[collapse].host : oldHost);
+    let divider = dividers[slot];
+    const explicit = /(panel[\s,]+)\d+/i;
+    if (explicit.test(divider)) divider = divider.replace(explicit, (_, prefix) => prefix + (host + 1));
+    else if (host !== lastTile) divider += `, panel ${host + 1}`;
+    if (!layout[slot].inset) lastTile = index;
+
+    // When two panels become neighbors, retain only axes they actually
+    // shared before the deletion. Do not invent a link to the new host.
+    const parent = source(slots[host]);
+    if (from !== slot || parent !== oldHost) {
+      const shared = (axis: 'x' | 'y') => linkRoot(layout, from, axis) === linkRoot(layout, parent, axis);
+      const x = shared('x');
+      const y = shared('y');
+      if (x !== layout[slot].shared.x || y !== layout[slot].shared.y)
+        divider = withSharedAxes(divider, x ? (y ? 'xy' : 'x') : y ? 'y' : '');
+    }
+    return { source: from, divider };
+  });
 }
 
 /** The topmost panel containing a point (insets draw over tiles, later over earlier). */
