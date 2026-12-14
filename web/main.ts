@@ -105,14 +105,14 @@ import {
 import { tableNameFor, type Table } from '../lib/csv.ts';
 import { shortHash } from '../lib/hash.ts';
 import { lookup as lookupFile, loadRefs, ingest, listFiles, removeFile } from './filestore.ts';
-import { MAX_PANELS, panelIndices } from '../lib/panels.ts';
+import { MAX_PANELS, panelIndices, type SharedAxes, withSharedAxes } from '../lib/panels.ts';
 import { type View2D, niceSpacing } from './render2d.ts';
 import { type Camera3D, cameraMatrices, projectToScreen } from './render3d.ts';
 import { assignColors, takesColor } from '../lib/palette.ts';
 import { type SurfaceMap, surfacePoint, surfaceMapping } from '../lib/surface-map.ts';
 import { raySurface, surfacePixel, onSurface } from '../lib/surface-pick.ts';
 import { initPanelResize } from './panel-resize.ts';
-import { graphMenu, type GraphAction } from './graph-menu.ts';
+import { graphMenu, type GraphAction, type GraphItem } from './graph-menu.ts';
 import { construction, type Anchor, type Shape } from './construction.ts';
 import { initPanelSwipe } from './panel-swipe.ts';
 import { theme, initTheme, onThemeChange, toggleTheme } from './theme.ts';
@@ -2809,11 +2809,12 @@ function appendPanelRow(panel: Panel, text: string) {
   else addEquation(text, end);
 }
 
-function splitPanel(panel: Panel, side: 'right' | 'below') {
+function splitPanel(panel: Panel, side: 'right' | 'below', axes: SharedAxes) {
   const index = panels.indexOf(panel);
   const laterTile = panels.slice(index + 1).some(p => !p.layout.inset);
   editGraph(() => {
-    addEquation(`--- ${side}${laterTile ? `, panel ${index + 1}` : ''}`);
+    const divider = `--- ${side}${laterTile ? `, panel ${index + 1}` : ''}`;
+    addEquation(withSharedAxes(divider, axes));
     addEquation('');
   });
   const line = equations.length - 1;
@@ -2821,6 +2822,64 @@ function splitPanel(panel: Panel, side: 'right' | 'below') {
   listEl.focus();
   setCaret(line, 0);
   lineEls()[line].scrollIntoView({ block: 'nearest' });
+}
+
+function panelActions(panel: Panel): GraphItem[] {
+  const split = (
+    side: 'right' | 'below',
+    axes: SharedAxes,
+    label: string,
+    shortcut?: GraphAction['shortcut'],
+  ): GraphAction => ({
+    label,
+    shortcut,
+    run: () => splitPanel(panel, side, axes),
+  });
+  const submenu = [
+    [split('right', '', 'Split Right', 'Shift+ArrowRight'), split('below', '', 'Split Below', 'Shift+ArrowDown')],
+  ];
+  const items: GraphItem[] = [
+    { label: 'Split Viewport', disabled: panel.layout.inset || panels.length >= MAX_PANELS, submenu },
+  ];
+  if (panel.mode !== '2d') return items;
+  submenu.push(
+    [split('right', 'y', 'Split Right, Share Y'), split('below', 'x', 'Split Below, Share X')],
+    [split('right', 'xy', 'Split Right, Share Both'), split('below', 'xy', 'Split Below, Share Both')],
+  );
+
+  // Each link belongs to the child's divider. Let either end edit it.
+  const links: GraphAction[][] = [];
+  for (const child of panels.slice(1)) {
+    const host = panels[child.layout.host];
+    if (child !== panel && host !== panel) continue;
+    const other = child === panel ? host : child;
+    if (other.mode !== '2d') continue;
+    const row = viewportRow('split', child);
+    if (!row) continue;
+    const { x, y } = child.layout.shared;
+    const current = (x ? 'x' : '') + (y ? 'y' : '');
+    const option = (label: string, axes: SharedAxes): GraphAction => ({
+      label,
+      groupLabel: panels.length > 2 ? `Panel ${panels.indexOf(other) + 1}` : undefined,
+      checked: axes === current,
+      run: () => {
+        if (axes === current) return;
+        editGraph(() => {
+          row.text = keepNote(row.text, withSharedAxes(stripNote(row.text), axes));
+          // A view row now frames a different set of independent axes.
+          child.appliedViewText = null;
+        });
+      },
+    });
+    links.push([
+      option('Independent', ''),
+      option('Shared X', 'x'),
+      option('Shared Y', 'y'),
+      option('Shared Both', 'xy'),
+    ]);
+  }
+  if (links.length) items.push({ label: 'Link Axes', submenu: links });
+  return items;
 }
 
 // Remember a custom choice like grid(x, y) when hiding and showing the grid.
@@ -2956,7 +3015,7 @@ function addShape(panel: Panel, shape: Shape, start: Anchor, end: Anchor) {
   });
 }
 
-function graphActions(x: number, y: number, key?: GraphAction['shortcut']): GraphAction[][] {
+function graphActions(x: number, y: number, key?: GraphAction['shortcut']): GraphItem[][] {
   flushViewportWriteback();
   flushRender();
   activate(panelAtClient(x, y));
@@ -2983,7 +3042,6 @@ function graphActions(x: number, y: number, key?: GraphAction['shortcut']): Grap
     disabled: app.defs.fns.has('grid'),
     run: () => setGrid(p, mode),
   });
-  const canSplit = !p.layout.inset && panels.length < MAX_PANELS;
   const point =
     !key || key === 'p' || key === 'Delete' || (canDraw() && ['s', 'l', 'c'].includes(key))
       ? pickPoint(x, y)
@@ -3005,10 +3063,7 @@ function graphActions(x: number, y: number, key?: GraphAction['shortcut']): Grap
         : view('r', 'Reset Camera', () => Object.assign(p.camera, defaultCamera())),
     ],
     [grid('g', 'Grid', 'on'), grid('a', 'Axes', 'axes'), grid('n', 'None', 'off')],
-    [
-      { shortcut: 'Shift+ArrowRight', label: 'Split Right', disabled: !canSplit, run: () => splitPanel(p, 'right') },
-      { shortcut: 'Shift+ArrowDown', label: 'Split Below', disabled: !canSplit, run: () => splitPanel(p, 'below') },
-    ],
+    panelActions(p),
   ];
 }
 

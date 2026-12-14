@@ -1,10 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeRows } from './analysis.ts';
-import { layoutPanels, linkRoot, panelAt, panelIndices, parseDividerRow, parseGridRow, splitsOf } from './panels.ts';
+import {
+  layoutPanels,
+  linkRoot,
+  panelAt,
+  panelIndices,
+  parseDividerRow,
+  parseGridRow,
+  splitsOf,
+  withSharedAxes,
+} from './panels.ts';
 import { prepareDocument } from './analysis.ts';
 import { fitPanelWindow, formatCameraRow, formatViewRow, linkedWindow, parseViewRow } from './view.ts';
 
 describe('divider rows', () => {
+  it('edits sharing while keeping the divider placement, host and size', () => {
+    expect(withSharedAxes('---', 'xy')).toBe('--- shared xy');
+    expect(withSharedAxes('--- shared x, y', '')).toBe('---');
+    expect(withSharedAxes('--- below 40%, panel 2', 'x')).toBe('--- below 40%, panel 2, shared x');
+    expect(withSharedAxes('---- SHARED X, inset top-left 30%, shared y', 'y')).toBe(
+      '---- inset top-left 30%, shared y',
+    );
+    expect(withSharedAxes('--- right, shared x y, panel 1', '')).toBe('--- right, panel 1');
+  });
+
   it('reads placement, size and shared axes in any order', () => {
     expect(parseDividerRow('---')).toEqual({ kind: 'split' });
     expect(parseDividerRow('----------')).toEqual({ kind: 'split' });

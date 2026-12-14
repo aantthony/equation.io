@@ -21,14 +21,23 @@ const shortcuts = {
 type Shortcut = keyof typeof shortcuts;
 
 export interface GraphAction {
-  shortcut: Shortcut;
+  shortcut?: Shortcut;
   label: string;
   detail?: string;
   checked?: boolean;
+  groupLabel?: string;
   disabled?: boolean;
   preview?: () => void;
   run: () => void;
 }
+
+interface Submenu {
+  label: string;
+  disabled?: boolean;
+  submenu: GraphAction[][];
+}
+
+export type GraphItem = GraphAction | Submenu;
 
 function shortcutKey(e: KeyboardEvent): Shortcut | undefined {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
@@ -51,11 +60,28 @@ export function graphMenu(canvas: HTMLCanvasElement) {
   canvas.setAttribute('aria-haspopup', 'menu');
   canvas.setAttribute('aria-controls', menu.id);
   canvas.setAttribute('aria-expanded', 'false');
-  let shown: GraphAction[][] = [];
+  let shown: GraphItem[][] = [];
   let onClose: (() => void) | undefined;
+  const popup = document.createElement('div');
+  popup.id = 'graph-submenu';
+  popup.setAttribute('role', 'menu');
+  let trigger: HTMLButtonElement | undefined;
+  let triggerScroll = 0;
+  let hoverTimer: number | undefined;
+
+  function collapse() {
+    clearTimeout(hoverTimer);
+    if (!trigger) return;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (popup.contains(document.activeElement)) trigger.focus({ preventScroll: true });
+    popup.remove();
+    popup.replaceChildren();
+    trigger = undefined;
+  }
 
   function close() {
     if (menu.hidden) return;
+    collapse();
     if (menu.contains(document.activeElement)) canvas.focus({ preventScroll: true });
     menu.hidden = true;
     shown = [];
@@ -73,13 +99,14 @@ export function graphMenu(canvas: HTMLCanvasElement) {
 
   // While the menu is open, use the original pick. Moving across the menu
   // may have put the pointer over a different point or even another panel.
-  function shortcut(e: KeyboardEvent, actions: (key: Shortcut) => GraphAction[][]) {
+  function shortcut(e: KeyboardEvent, actions: (key: Shortcut) => GraphItem[][]) {
     const key = shortcutKey(e);
     if (!key) return false;
     e.preventDefault();
     if (!e.repeat || key === '+' || key === '-') {
       const action = actions(key)
         .flat()
+        .flatMap(item => ('submenu' in item ? (item.disabled ? [] : item.submenu.flat()) : [item]))
         .find(item => item.shortcut === key);
       if (action) choose(action);
     }
@@ -95,66 +122,145 @@ export function graphMenu(canvas: HTMLCanvasElement) {
   );
   window.addEventListener('blur', close);
   window.addEventListener('resize', close);
+  menu.addEventListener('scroll', () => {
+    if (menu.scrollTop !== triggerScroll) collapse();
+  });
+  popup.addEventListener('pointerenter', () => clearTimeout(hoverTimer));
   menu.addEventListener('contextmenu', e => e.preventDefault());
   menu.addEventListener('keydown', e => {
     if (shortcut(e, () => shown)) return;
-    const items = [...menu.querySelectorAll<HTMLButtonElement>('button:enabled')];
+    clearTimeout(hoverTimer);
+    const level = popup.contains(document.activeElement) ? popup : menu;
+    const items = [...level.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(
+      item => item.closest('[role="menu"]') === level,
+    );
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'Tab') return close();
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' || (e.key === 'ArrowLeft' && trigger)) {
       e.stopPropagation();
-      close();
-    } else if (e.key === 'Home') items[0]?.focus();
-    else if (e.key === 'End') items.at(-1)?.focus();
-    else if (e.key === 'ArrowDown') items[(index + 1) % items.length]?.focus();
-    else if (e.key === 'ArrowUp') items[(index + items.length - 1) % items.length]?.focus();
-    else return;
+      if (trigger) collapse();
+      else close();
+    } else if (e.key === 'ArrowRight' && items[index]?.hasAttribute('aria-haspopup')) {
+      items[index].click();
+    } else {
+      if (level === menu) collapse();
+      if (e.key === 'Home') items[0]?.focus();
+      else if (e.key === 'End') items.at(-1)?.focus();
+      else if (e.key === 'ArrowDown') items[(index + 1) % items.length]?.focus();
+      else if (e.key === 'ArrowUp') items[(index + items.length - 1) % items.length]?.focus();
+      else return;
+    }
     e.preventDefault();
   });
 
-  function open(x: number, y: number, groups: GraphAction[][], options: { gap?: number; onClose?: () => void } = {}) {
-    close();
-    onClose = options.onClose;
-    shown = groups;
+  function expand(button: HTMLButtonElement, item: Submenu) {
+    clearTimeout(hoverTimer);
+    if (trigger === button) return;
+    collapse();
+    trigger = button;
+    triggerScroll = menu.scrollTop;
+    button.setAttribute('aria-expanded', 'true');
+    button.focus({ preventScroll: true });
+    popup.setAttribute('aria-label', item.label);
+    fill(popup, item.submenu);
+    menu.append(popup);
+    const box = button.getBoundingClientRect();
+    const w = popup.offsetWidth;
+    popup.style.maxHeight = '';
+    if (box.right + w + 6 <= innerWidth || box.left >= w + 6) {
+      popup.style.left = `${box.right + w + 6 <= innerWidth ? box.right : box.left - w}px`;
+      popup.style.top = `${Math.max(6, Math.min(box.top - 5, innerHeight - popup.offsetHeight - 6))}px`;
+    } else {
+      // Never open over the trigger: the click following hover would
+      // accidentally activate a command on a narrow screen.
+      const above = box.top - 6;
+      const below = innerHeight - box.bottom - 6;
+      popup.style.left = menu.style.left;
+      popup.style.maxHeight = `${Math.max(above, below)}px`;
+      popup.style.top = `${above > below ? box.top - popup.offsetHeight : box.bottom}px`;
+    }
+  }
+
+  function fill(level: HTMLElement, groups: GraphItem[][]) {
     for (const group of groups) {
       if (!group.length) continue;
-      if (menu.childElementCount) menu.append(document.createElement('hr'));
-      const container = group[0].checked === undefined ? menu : document.createElement('div');
-      if (container !== menu) {
+      if (level.childElementCount) level.append(document.createElement('hr'));
+      let container = level;
+      const first = group[0];
+      if ('checked' in first && first.checked !== undefined) {
+        container = document.createElement('div');
         container.setAttribute('role', 'group');
-        container.setAttribute('aria-label', 'Grid mode');
-        menu.append(container);
+        container.setAttribute('aria-label', first.groupLabel ?? (level === menu ? 'Grid mode' : 'Link Axes'));
+        if (first.groupLabel) {
+          const heading = document.createElement('div');
+          heading.className = 'menu-heading';
+          heading.textContent = first.groupLabel;
+          container.append(heading);
+        }
+        level.append(container);
       }
       for (const action of group) {
         const button = document.createElement('button');
         button.type = 'button';
         button.tabIndex = -1;
         button.disabled = !!action.disabled;
+        button.append(action.label);
+        container.append(button);
+        if (level === menu) {
+          button.addEventListener('pointerenter', e => {
+            if (e.pointerType === 'touch') return;
+            clearTimeout(hoverTimer);
+            const show = () => {
+              if ('submenu' in action && !button.disabled) expand(button, action);
+              else collapse();
+            };
+            // Allow diagonal movement across a sibling on the way into the popup.
+            if (trigger && trigger !== button) hoverTimer = window.setTimeout(show, 160);
+            else show();
+          });
+        }
+        if ('submenu' in action) {
+          button.setAttribute('role', 'menuitem');
+          button.setAttribute('aria-haspopup', 'menu');
+          button.setAttribute('aria-expanded', 'false');
+          button.addEventListener('click', () => {
+            expand(button, action);
+            popup.querySelector<HTMLButtonElement>('button:enabled')?.focus();
+          });
+          continue;
+        }
         button.setAttribute('role', action.checked === undefined ? 'menuitem' : 'menuitemradio');
         if (action.checked !== undefined) button.setAttribute('aria-checked', String(action.checked));
-        button.append(action.label);
         if (action.detail) {
           const hint = document.createElement('span');
           hint.textContent = hint.title = action.detail;
           button.append(hint);
         }
         const key = action.shortcut;
-        const kbd = document.createElement('kbd');
-        kbd.textContent = shortcuts[key];
-        kbd.setAttribute('aria-hidden', 'true');
-        button.setAttribute(
-          'aria-keyshortcuts',
-          key === '+' ? 'Shift+= =' : key === 'Delete' ? 'Delete Backspace' : key,
-        );
-        button.append(kbd);
+        if (key) {
+          const kbd = document.createElement('kbd');
+          kbd.textContent = shortcuts[key];
+          kbd.setAttribute('aria-hidden', 'true');
+          button.setAttribute(
+            'aria-keyshortcuts',
+            key === '+' ? 'Shift+= =' : key === 'Delete' ? 'Delete Backspace' : key,
+          );
+          button.append(kbd);
+        }
         button.addEventListener('click', () => choose(action));
         if (action.preview && !action.disabled) {
           button.addEventListener('pointerenter', () => button.focus({ preventScroll: true }));
           button.addEventListener('focus', action.preview);
         }
-        container.append(button);
       }
     }
+  }
+
+  function open(x: number, y: number, groups: GraphItem[][], options: { gap?: number; onClose?: () => void } = {}) {
+    close();
+    onClose = options.onClose;
+    shown = groups;
+    fill(menu, groups);
     menu.hidden = false;
     canvas.setAttribute('aria-expanded', 'true');
     const gap = options.gap ?? 0;

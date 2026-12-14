@@ -129,7 +129,8 @@ body {
   pointer-events: none;
 }
 
-#graph-menu {
+#graph-menu,
+#graph-submenu {
   position: fixed;
   z-index: 110;
   width: min(224px, 100vw - 12px);
@@ -166,9 +167,24 @@ body {
   cursor: default;
 }
 #graph-menu button:enabled:hover,
+#graph-menu button[aria-expanded='true'],
 #graph-menu button:focus-visible {
   background: var(--graph-menu-highlight);
   outline: none;
+}
+#graph-menu button[aria-haspopup]::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid;
+  border-right: 1.5px solid;
+  transform: rotate(45deg);
+  margin: 0 4px 0 auto;
+}
+#graph-menu .menu-heading {
+  padding: 4px 7px;
+  font-size: 12px;
+  color: var(--summary);
 }
 #graph-menu kbd {
   margin-left: auto;
@@ -185,6 +201,9 @@ body {
   padding: 2px;
   border: 1.5px solid var(--muted);
   border-radius: 50%;
+}
+#graph-submenu [role='menuitemradio']::after {
+  margin-left: auto;
 }
 #graph-menu [aria-checked='true']::after {
   border-color: var(--accent);

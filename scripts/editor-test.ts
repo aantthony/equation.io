@@ -91,7 +91,11 @@ const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
 const graphMenu = page.getByRole('menu', { name: 'Graph actions' });
 const gridModes = graphMenu.getByRole('group', { name: 'Grid mode' });
 const gridOption = (name: string) => gridModes.getByRole('menuitemradio', { name });
-const graphItem = (name: string) => graphMenu.getByRole('menuitem', { name }).or(gridOption(name));
+const graphItem = (name: string) =>
+  graphMenu.getByRole('menuitem', { name: new RegExp('^' + name, 'i') }).or(gridOption(name));
+const splits = graphMenu.getByRole('menu', { name: 'Split Viewport' });
+const links = graphMenu.getByRole('menu', { name: 'Link Axes' });
+const linkMode = (name: string) => links.getByRole('menuitemradio', { name, exact: true });
 const selectedGrid = async (name: string) =>
   (await gridModes.getByRole('menuitemradio', { checked: true }).count()) === 1 && (await gridOption(name).isChecked());
 async function rightClick(x: number, y: number, action?: string) {
@@ -102,6 +106,12 @@ async function rightClick(x: number, y: number, action?: string) {
       throw new Error(`Missing ${action} at (${x}, ${y}) in ${await graphMenu.textContent()}`);
     await graphItem(action).click({ timeout: 2000 });
   }
+}
+
+async function chooseSplit(x: number, y: number, name: string) {
+  await rightClick(x, y);
+  await graphItem('Split Viewport').hover({ timeout: 2000 });
+  await splits.getByRole('menuitem', { name, exact: true }).click({ timeout: 2000 });
 }
 
 await scenario('graph menu edits points and grids in place', async () => {
@@ -189,7 +199,7 @@ await scenario('graph menu acts on the clicked viewport', async () => {
     'normalise restores equal units in the view row',
     (await view()).ratio === 1 && !(await rowTexts(page))[1]?.includes('ratio'),
   );
-  await rightClick(700, 350, 'Split right');
+  await chooseSplit(700, 350, 'Split Right');
   await page.keyboard.type('y = x');
   check('split makes an editable new viewport', (await rowTexts(page)).slice(-2).join(';') === '--- right;y = x');
   await rightClick(750, 350, 'Axes');
@@ -200,7 +210,7 @@ await scenario('graph menu acts on the clicked viewport', async () => {
     rows.slice(-4).join(';') === '(1.5, 0);--- right;y = x;grid(axes)',
     String(rows),
   );
-  await rightClick(400, 350, 'Split below');
+  await chooseSplit(400, 350, 'Split Below');
   await page.reload();
   await page.waitForFunction(() => (window as any).__eq?.panels.length === 3, undefined, { timeout: 3000 });
   const boxes = await page.evaluate(() => (window as any).__eq.panels.map((p: any) => p.layout.rect));
@@ -208,6 +218,119 @@ await scenario('graph menu acts on the clicked viewport', async () => {
     'splitting the left tile leaves the right tile intact after reload',
     boxes[1].h === 700 && boxes[2].x === 0 && boxes[2].y === 350,
   );
+});
+
+await scenario('split and navigate the submenus with the keyboard', async () => {
+  await load(page, ['a = 1', 'view(x = -5..5)']);
+  await rightClick(995, 695);
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  const box = (await splits.boundingBox())!;
+  check(
+    'the split submenu fits at the lower right',
+    box.x >= 0 && box.x + box.width <= 1000 && box.y + box.height <= 700,
+  );
+  check('2D offers all six split choices', (await splits.getByRole('menuitem').count()) === 6);
+  await page.keyboard.press('ArrowLeft');
+  check(
+    'Left returns to Split Viewport',
+    (await splits.isHidden()) && (await graphItem('Split Viewport').evaluate(el => el === document.activeElement)),
+  );
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  check('Escape closes one level', (await graphMenu.isVisible()) && (await splits.isHidden()));
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  check('keyboard chooses a side-by-side split sharing Y', (await rowTexts(page)).at(-2) === '--- right, shared y');
+  await rightClick(750, 350, 'Link Axes');
+  check(
+    'the new panel has one selected mode',
+    (await links.getByRole('menuitemradio', { checked: true }).count()) === 1 &&
+      (await linkMode('Shared Y').isChecked()),
+  );
+  await page.keyboard.press('Shift+ArrowDown');
+  check('the original shortcut still makes an independent split', (await rowTexts(page)).at(-2) === '--- below');
+});
+
+await scenario('share axes, change the link from either side, and unlink', async () => {
+  await load(page, ['a = 1', 'view(x = -5..5)']);
+  await chooseSplit(600, 300, 'Split Below, Share X');
+  await page.keyboard.type('y = x');
+  check('stacked views share X in the URL', decodeURIComponent(page.url()).includes('--- below, shared x'));
+  const views = () => page.evaluate(() => (window as any).__eq.panels.map((p: any) => p.view));
+  const pan = async () => {
+    await page.mouse.move(620, 520);
+    await page.mouse.down();
+    await page.mouse.move(670, 550, { steps: 3 });
+    await page.mouse.up();
+  };
+  await pan();
+  const [top, bottom] = await views();
+  check(
+    'panning the bottom moves only the shared center in the top',
+    top.cx === bottom.cx && top.cx !== 0 && top.cy === 0 && bottom.cy !== 0,
+  );
+  await rightClick(620, 200, 'Zoom In');
+  const [zoomed, linked] = await views();
+  check('zoom from the top keeps the shared scale', zoomed.upp === top.upp / 2 && linked.upp === zoomed.upp);
+  await rightClick(620, 200, 'Link Axes');
+  check('the original panel can edit its link', await linkMode('Shared X').isChecked());
+  await linkMode('Shared Both').click();
+  check('shared both updates the existing divider', (await rowTexts(page))[2] === '--- below, shared xy');
+  await page.keyboard.press('ControlOrMeta+z');
+  check('undo restores shared X', (await rowTexts(page))[2] === '--- below, shared x');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await page.waitForFunction(() => decodeURIComponent(location.pathname).includes('shared xy'), undefined, {
+    timeout: 2500,
+  });
+  await page.reload();
+  await page.waitForSelector('.eq-line');
+  await pan();
+  const [first, second] = await views();
+  check('both axes still move together after reload', first.cx === second.cx && first.cy === second.cy);
+  await rightClick(620, 500, 'Link Axes');
+  await linkMode('Independent').click();
+  check('unlink keeps the split', (await rowTexts(page))[2] === '--- below');
+  await pan();
+  const [still, moved] = await views();
+  check('unlinked panels pan separately', still.cx === first.cx && moved.cx !== still.cx);
+});
+
+await scenario('edit one of several linked splits without losing divider options', async () => {
+  await load(page, ['a = 1', '--- right 40%, shared x # side', 'y = x']);
+  await chooseSplit(450, 330, 'Split Below, Share Both');
+  check('sharing targets the original tile', (await rowTexts(page)).at(-2) === '--- below, panel 1, shared xy');
+  await rightClick(450, 200, 'Link Axes');
+  const side = links.getByRole('group', { name: 'Panel 2' });
+  const lower = links.getByRole('group', { name: 'Panel 3' });
+  check(
+    'each linked neighbor has its own radio selection',
+    (await side.getByRole('menuitemradio', { name: 'Shared X' }).isChecked()) &&
+      (await lower.getByRole('menuitemradio', { name: 'Shared Both' }).isChecked()),
+  );
+  await side.getByRole('menuitemradio', { name: 'Shared Y' }).click();
+  const rows = await rowTexts(page);
+  check(
+    'changing one link preserves size, note and other links',
+    rows[1] === '--- right 40%, shared y # side' && rows[3] === '--- below, panel 1, shared xy',
+  );
+});
+
+await scenario('the submenu leaves the trigger clickable on a narrow screen', async () => {
+  try {
+    await page.setViewportSize({ width: 390, height: 670 });
+    await load(page, ['a = 1', 'view(x = -5..5)']);
+    await rightClick(335, 527, 'Split Viewport');
+    const box = (await splits.boundingBox())!;
+    const parent = (await graphItem('Split Viewport').boundingBox())!;
+    check('the popup avoids its parent row', box.y + box.height <= parent.y || box.y >= parent.y + parent.height);
+    await splits.getByRole('menuitem', { name: 'Split Right, Share Both' }).click({ timeout: 2000 });
+    check('the compact submenu splits with both axes linked', (await rowTexts(page)).at(-2) === '--- right, shared xy');
+  } finally {
+    await page.setViewportSize({ width: 1000, height: 700 });
+  }
 });
 
 await scenario('graph menu respects locks and mapped axes', async () => {
@@ -234,6 +357,10 @@ await scenario('graph menu respects locks and mapped axes', async () => {
 
 await scenario('right click and right drag in 3D', async () => {
   await load(page, ['a = 1', '(1, 2, 3)', 'camera(0.4, 0.5, 10)']);
+  await rightClick(500, 350, 'Split Viewport');
+  check('3D offers only independent splits', (await splits.getByRole('menuitem').count()) === 2);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await rightClick(500, 350, 'Add point');
   check('3D point lands on the reference plane', (await rowTexts(page)).at(-1) === '(0, 0, 0)');
   await rightClick(500, 350, 'Delete point');

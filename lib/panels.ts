@@ -26,6 +26,7 @@ import { parseExpr } from './expr.ts';
 
 export type SplitPlace = 'right' | 'left' | 'below' | 'above' | 'inset';
 export type InsetCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type SharedAxes = '' | 'x' | 'y' | 'xy';
 
 export interface SplitSpec {
   kind: 'split';
@@ -137,6 +138,17 @@ export function isDividerRow(text: string): boolean {
   } catch {
     return true;
   }
+}
+
+/** Change only the sharing option of a valid divider (without its note).
+ *  The parser accepts shared x y, shared xy and even repeated shared clauses. */
+export function withSharedAxes(divider: string, axes: SharedAxes): string {
+  const base = divider
+    .trimEnd()
+    .replace(/[\s,]*shared(?:[\s,]+[xy]+(?=[\s,]|$))+/gi, '')
+    .replace(/^(\s*-{3,}),\s*/, '$1 ');
+  if (!axes) return base;
+  return `${base}${/^\s*-+$/.test(base) ? '' : ','} shared ${axes}`;
 }
 
 const GRID_RE = /^\s*grid\s*\(([\s\S]*)\)\s*$/;

@@ -313,7 +313,15 @@ Points and dropped ODE seeds highlight under the cursor and drag with it.
 
 Right-click the graph to open its menu.
 With the graph focused, Shift+F10 opens the menu at the panel center.
-Use the arrow keys and Enter to choose, or Escape to close.
+Use the arrow keys and Enter to choose. Right opens a submenu, and
+Left or Escape returns to its parent.
+
+**Split Viewport** creates an independent panel to the right or below.
+On 2D graphs, choose **Split Below, Share X** to align stacked plots,
+**Split Right, Share Y** to align side-by-side plots, or share both axes
+in either direction. Panning or zooming either view moves the shared axes.
+Right-click either panel and use **Link Axes** to change which axes are
+shared. **Independent** unlinks the views and keeps the split.
 
 On a Cartesian 2D graph, right-drag between two points, then hover over
 Segment, Line or Circle to preview each shape. Click to keep it. You can
@@ -340,7 +348,7 @@ to the panel under the pointer. Each panel has one selected grid mode.
 | `S` / `L` / `C` | Choose Segment, Line or Circle |
 | `P` | Add a point at the pointer, on the reference plane (`z = 0`) in 3D or on the surface in an `on(…)` panel |
 | Delete or Backspace | Delete the point under the pointer and its dependent shapes |
-| Shift+→ / Shift+↓ | Split the panel to the right or below |
+| Shift+→ / Shift+↓ | Split the panel to the right or below with independent axes |
 
 Flick the equations panel to any corner or past an edge to hide it. Use
 touch anywhere on the panel, or drag the top grip with a mouse. Tap or

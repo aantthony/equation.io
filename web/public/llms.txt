@@ -1618,7 +1618,8 @@ panel under the pointer.
 - `shared x` locks the panel's x axis to the panel it split from: same center
   and scale, so stacked plots line up column for column, and panning either
   pans both. Its `view(y = lo..hi)` then frames y alone. `shared y` does the
-  same for rows (side-by-side panels at the same height).
+  same for rows (side-by-side panels at the same height). `shared xy` links
+  both axes, as in `--- right, shared xy`. Omit `shared` for independent views.
 - A function over its derivative:
   `f(x) = x^3 - 3x; y = f(x); --- below 40%, shared x; view(y = -4..10); y = d/dx f(x)`
 - A 3D surface beside its contour map:
