@@ -40,6 +40,7 @@ body {
   --dot-border: rgba(0, 0, 0, 0.15);
   --eq-focus: rgba(0, 90, 200, 0.05);
   --row-focus: rgba(20, 30, 50, 0.06);
+  --graph-menu-highlight: #ededed;
   --error-line: #d33;
   --error: #c0392b;
   --info: #557;
@@ -73,6 +74,7 @@ body {
   --dot-border: rgba(255, 255, 255, 0.22);
   --eq-focus: rgba(90, 150, 255, 0.14);
   --row-focus: rgba(0, 0, 0, 0.32);
+  --graph-menu-highlight: #393939;
   --error-line: #f0575c;
   --error: #f0797d;
   --info: #97a3b8;
@@ -165,8 +167,7 @@ body {
 }
 #graph-menu button:enabled:hover,
 #graph-menu button:focus-visible {
-  background: var(--ex-hover-bg);
-  color: var(--accent);
+  background: var(--graph-menu-highlight);
   outline: none;
 }
 #graph-menu kbd {
