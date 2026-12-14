@@ -293,6 +293,50 @@ export function linkRoot(layout: readonly PanelLayout[], i: number, axis: 'x' | 
   return k;
 }
 
+/** Collapse the last split of the deleted tile, so the tile beside it
+ *  takes its space. Return the surviving panels in document order with
+ *  their new divider text. The first panel has no divider. */
+export function withoutPanel(
+  layout: readonly PanelLayout[],
+  dividers: readonly string[],
+  deleted: number,
+): { source: number; divider: string }[] {
+  if (layout.length < 2 || !layout[deleted]) return dividers.map((divider, source) => ({ source, divider }));
+  let collapse = deleted;
+  for (let i = deleted + 1; i < layout.length; i++) {
+    if (layout[i].host === deleted && !layout[i].inset) collapse = i;
+  }
+  // If only insets remain, the first one becomes the main view.
+  if (collapse === 0) collapse = 1;
+  const slots = layout.map((_, i) => i).filter(i => i !== collapse);
+  const source = (slot: number) => (slot === deleted ? collapse : slot);
+  let lastTile = 0;
+  return slots.map((slot, index) => {
+    const from = source(slot);
+    if (!index) return { source: from, divider: '' };
+    // Retarget children of the collapsed divider and renumber later hosts.
+    const oldHost = layout[slot].host;
+    const host = slots.indexOf(oldHost === collapse ? layout[collapse].host : oldHost);
+    let divider = dividers[slot];
+    const explicit = /(panel[\s,]+)\d+/i;
+    if (explicit.test(divider)) divider = divider.replace(explicit, (_, prefix) => prefix + (host + 1));
+    else if (host !== lastTile) divider += `, panel ${host + 1}`;
+    if (!layout[slot].inset) lastTile = index;
+
+    // When two panels become neighbors, retain only axes they actually
+    // shared before the deletion. Do not invent a link to the new host.
+    const parent = source(slots[host]);
+    if (from !== slot || parent !== oldHost) {
+      const shared = (axis: 'x' | 'y') => linkRoot(layout, from, axis) === linkRoot(layout, parent, axis);
+      const x = shared('x');
+      const y = shared('y');
+      if (x !== layout[slot].shared.x || y !== layout[slot].shared.y)
+        divider = withSharedAxes(divider, x ? (y ? 'xy' : 'x') : y ? 'y' : '');
+    }
+    return { source: from, divider };
+  });
+}
+
 /** The topmost panel containing a point (insets draw over tiles, later over earlier). */
 export function panelAt(layout: readonly PanelLayout[], x: number, y: number): number {
   for (let i = layout.length - 1; i >= 0; i--) {

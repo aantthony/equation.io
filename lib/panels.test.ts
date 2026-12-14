@@ -9,6 +9,7 @@ import {
   parseGridRow,
   splitsOf,
   withSharedAxes,
+  withoutPanel,
 } from './panels.ts';
 import { prepareDocument } from './analysis.ts';
 import { fitPanelWindow, formatCameraRow, formatViewRow, linkedWindow, parseViewRow } from './view.ts';
@@ -118,6 +119,42 @@ describe('locked viewports', () => {
 describe('layout', () => {
   const layout = (rows: string[], w = 1000, h = 600, margin = 0) =>
     layoutPanels(splitsOf(rows.map(t => ({ view: parseDividerRow(t) ?? undefined }))), w, h, margin);
+
+  const remove = (rows: string[], i: number) => withoutPanel(layout(rows), ['', ...rows], i);
+
+  it('renumbers explicit hosts after deleting an earlier tile', () => {
+    expect(remove(['--- right', '--- below, panel 1', '--- right, panel 3'], 1)).toEqual([
+      { source: 0, divider: '' },
+      { source: 2, divider: '--- below, panel 1' },
+      { source: 3, divider: '--- right, panel 2' },
+    ]);
+  });
+
+  it('promotes the most recent split of the main tile and retargets its children', () => {
+    expect(remove(['--- right, shared y', '--- below, panel 1, shared xy', '--- right, shared x'], 0)).toEqual([
+      { source: 2, divider: '' },
+      { source: 1, divider: '--- right, shared y' },
+      { source: 3, divider: '--- right, shared x, panel 1' },
+    ]);
+  });
+
+  it('keeps the original size and only the links shared through a deleted middle tile', () => {
+    expect(remove(['--- right 40%, shared xy', '--- below, shared x'], 1)).toEqual([
+      { source: 0, divider: '' },
+      { source: 2, divider: '--- right 40%, shared x' },
+    ]);
+  });
+
+  it('moves insets onto the expanded host, dropping links to the deleted tile', () => {
+    expect(remove(['--- right', '--- inset top left, shared x'], 1)).toEqual([
+      { source: 0, divider: '' },
+      { source: 2, divider: '--- inset top left' },
+    ]);
+    expect(remove(['--- inset top left', '--- inset bottom right'], 0)).toEqual([
+      { source: 1, divider: '' },
+      { source: 2, divider: '--- inset bottom right' },
+    ]);
+  });
 
   it('fills the canvas with one panel when nothing divides it', () => {
     expect(layout([]).map(p => p.rect)).toEqual([{ x: 0, y: 0, w: 1000, h: 600 }]);

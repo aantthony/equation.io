@@ -32,6 +32,7 @@ import {
   activate,
   MAX_DROPS,
   resize,
+  syncCanvasSize,
   overlay,
   restartGraphClock,
   setGraphVisible,
@@ -105,8 +106,8 @@ import {
 import { tableNameFor, type Table } from '../lib/csv.ts';
 import { shortHash } from '../lib/hash.ts';
 import { lookup as lookupFile, loadRefs, ingest, listFiles, removeFile } from './filestore.ts';
-import { MAX_PANELS, panelIndices, type SharedAxes, withSharedAxes } from '../lib/panels.ts';
-import { type View2D, niceSpacing } from './render2d.ts';
+import { MAX_PANELS, panelIndices, type SharedAxes, withSharedAxes, withoutPanel } from '../lib/panels.ts';
+import { niceSpacing } from './render2d.ts';
 import { type Camera3D, cameraMatrices, projectToScreen } from './render3d.ts';
 import { assignColors, takesColor } from '../lib/palette.ts';
 import { type SurfaceMap, surfacePoint, surfaceMapping } from '../lib/surface-map.ts';
@@ -762,9 +763,11 @@ function setSelectionSpan(start: { line: number; offset: number }, end: { line: 
 // structural changes anyway. The full document is a few dozen strings, so
 // whole-state snapshots beat operation diffing on simplicity.
 
+/** A deleted panel can also have a camera or seeds with no equation row. */
+type PanelState = Pick<Panel, 'key' | 'view' | 'camera' | 'drops'>;
+
 interface Snapshot {
-  /** Each panel's window, in panel order. */
-  views: View2D[];
+  panels: PanelState[];
   eqs: Array<Pick<Equation, 'id' | 'text' | 'colorIndex' | 'sliderMin' | 'sliderMax' | 'showLevels'>>;
   caret: { line: number; offset: number } | null;
 }
@@ -779,7 +782,12 @@ let pendingCaret: { line: number; offset: number } | null = null;
 
 function takeSnapshot(caret: Snapshot['caret']): Snapshot {
   return {
-    views: panels.map(p => ({ ...p.view })),
+    panels: panels.map(p => ({
+      key: p.key,
+      view: { ...p.view },
+      camera: { ...p.camera, target: [...p.camera.target] },
+      drops: p.drops.map(d => ({ ...d })),
+    })),
     eqs: equations.map(e => ({
       id: e.id,
       text: e.text,
@@ -810,13 +818,17 @@ export function pushUndo(key: string | null, caret: Snapshot['caret'] = caretPos
   coalesce = key ? { key, time: now } : null;
 }
 
+function restorePanel(p: Panel, saved: PanelState, layoutChanged: boolean) {
+  Object.assign(p.view, { ratio: 1 }, saved.view);
+  p.appliedViewText = null;
+  if (layoutChanged) {
+    Object.assign(p.camera, saved.camera);
+    p.appliedCameraText = null;
+    p.drops.splice(0, p.drops.length, ...saved.drops);
+  }
+}
+
 function restoreSnapshot(s: Snapshot) {
-  s.views.forEach((v, i) => {
-    const p = panels[i];
-    if (!p) return;
-    Object.assign(p.view, { ratio: 1 }, v);
-    p.appliedViewText = null;
-  });
   // Reuse Equation objects by id so widget elements survive the round-trip.
   const byId = new Map(equations.map(e => [e.id, e]));
   equations.length = 0;
@@ -826,6 +838,14 @@ function restoreSnapshot(s: Snapshot) {
     equations.push(eq);
   }
   recompileAll();
+  // Recreate missing panels before restoring their windows. Applying by
+  // index to the old layout would put them on the wrong side of a deletion.
+  const changed = s.panels.length !== panels.length || s.panels.some((p, i) => p.key !== panels[i].key);
+  if (changed) syncCanvasSize();
+  s.panels.forEach((saved, i) => {
+    const p = panels[i];
+    if (p?.key === saved.key) restorePanel(p, saved, changed);
+  });
   renderAll();
   if (s.caret && s.caret.line < equations.length) {
     setCaret(s.caret.line, Math.min(s.caret.offset, equations[s.caret.line].text.length));
@@ -2824,6 +2844,38 @@ function splitPanel(panel: Panel, side: 'right' | 'below', axes: SharedAxes) {
   lineEls()[line].scrollIntoView({ block: 'nearest' });
 }
 
+function deletePanel(panel: Panel, x: number, y: number) {
+  const index = panels.indexOf(panel);
+  if (index < 0 || panels.length < 2) return;
+  const rows = panels.map((_, i) => equations.filter(eq => eq.panel === i));
+  const plan = withoutPanel(
+    panels.map(p => p.layout),
+    rows.map((group, i) => (i ? stripNote(group[0].text) : '')),
+    index,
+  );
+  editGraph(() => {
+    equations.length = 0;
+    for (const { source, divider } of plan) {
+      const group = rows[source];
+      if (source) {
+        const first = group[0];
+        if (!divider) {
+          // The promoted main view no longer needs a divider. Keep its note.
+          const note = noteStart(first.text);
+          if (note < 0) group.shift();
+          else first.text = first.text.slice(note);
+        } else if (divider !== stripNote(first.text)) first.text = keepNote(first.text, divider);
+      }
+      equations.push(...group);
+    }
+    // Panels follow their divider IDs, except the first which always has key 0.
+    if (index === 0) restorePanel(panel, panels[plan[0].source], true);
+  });
+  syncCanvasSize();
+  for (const p of panels) p.appliedViewText = null;
+  activate(panelAtClient(x, y));
+}
+
 function panelActions(panel: Panel): GraphItem[] {
   const split = (
     side: 'right' | 'below',
@@ -3064,6 +3116,7 @@ function graphActions(x: number, y: number, key?: GraphAction['shortcut']): Grap
     ],
     [grid('g', 'Grid', 'on'), grid('a', 'Axes', 'axes'), grid('n', 'None', 'off')],
     panelActions(p),
+    [{ label: 'Delete Viewport', disabled: panels.length === 1, run: () => deletePanel(p, x, y) }],
   ];
 }
 

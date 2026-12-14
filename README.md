@@ -323,6 +323,11 @@ in either direction. Panning or zooming either view moves the shared axes.
 Right-click either panel and use **Link Axes** to change which axes are
 shared. **Independent** unlinks the views and keeps the split.
 
+**Delete Viewport** removes the panel you right-clicked and all its rows.
+The other panels expand to fill the space. If another panel uses a definition
+from the deleted panel, that reference will need a new definition. Undo once
+to restore the panel and its rows. The last viewport cannot be deleted.
+
 On a Cartesian 2D graph, right-drag between two points, then hover over
 Segment, Line or Circle to preview each shape. Click to keep it. You can
 also right-click the first point, choose a shape, then click the second

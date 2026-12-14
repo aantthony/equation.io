@@ -333,6 +333,78 @@ await scenario('the submenu leaves the trigger clickable on a narrow screen', as
   }
 });
 
+await scenario('delete a nested viewport, undo, redo and remove the last split', async () => {
+  const rows = ['a = 1', 'y = x', '--- right', 'grid(axes)', 'y = 2x', '--- below', 'y = 3x'];
+  await load(page, rows);
+  await rightClick(750, 180, 'Delete Viewport');
+  const remaining = 'a = 1;y = x;--- right;y = 3x';
+  check('removes just the clicked viewport and its rows', (await rowTexts(page)).join(';') === remaining);
+  await page.waitForFunction(() => (window as any).__eq.panels[1].layout.rect.h === 700, undefined, { timeout: 2000 });
+  await page.keyboard.press('ControlOrMeta+z');
+  check('one undo restores the nested viewport and its rows', (await rowTexts(page)).join(';') === rows.join(';'));
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  check('redo removes the same viewport', (await rowTexts(page)).join(';') === remaining);
+  await rightClick(750, 500, 'Delete Viewport');
+  check('deleting the last split leaves a single graph', (await rowTexts(page)).join(';') === 'a = 1;y = x');
+  await rightClick(750, 500);
+  check('the only viewport cannot be deleted', await graphItem('Delete Viewport').isDisabled());
+  await page.keyboard.press('Escape');
+});
+
+await scenario('delete the original viewport without losing another split', async () => {
+  await load(page, ['y = x', '--- right 40% # note', 'a = 1', 'y = 2x', '--- below, panel 1', 'y = 3x']);
+  await rightClick(430, 190, 'Delete Viewport');
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__eq?.panels.length === 2, undefined, { timeout: 3000 });
+  const boxes = await page.evaluate(() => (window as any).__eq.panels.map((p: any) => p.layout.rect));
+  check('the lower panel fills the left side after reload', boxes[0].h === 700 && boxes[1].x === 600);
+  check(
+    'the other split keeps its rows and note',
+    (await rowTexts(page)).join(';') === 'y = 3x;--- right 40% # note;a = 1;y = 2x',
+  );
+});
+
+await scenario('delete an inset or its host', async () => {
+  await load(page, ['a = 1', 'y = x', '--- inset top right 35% # detail', 'y = 2x']);
+  await rightClick(850, 100, 'Delete Viewport');
+  check('right-click inside the inset deletes only the inset', (await rowTexts(page)).join(';') === 'a = 1;y = x');
+  await page.keyboard.press('ControlOrMeta+z');
+  await rightClick(550, 500, 'Delete Viewport');
+  check(
+    'the last inset becomes the main viewport and keeps its note',
+    (await rowTexts(page)).join(';') === '# detail;y = 2x',
+  );
+});
+
+await scenario('undo viewport deletion restores windows, seeds and cameras without rows', async () => {
+  await load(page, ['a = 1', '(1, 2, 3)', '--- right', '(-y, x)']);
+  await rightClick(400, 400, 'Zoom In');
+  await rightClick(820, 320, 'Zoom In');
+  await page.mouse.click(700, 400);
+  const state = () =>
+    page.evaluate(() =>
+      (window as any).__eq.panels.map((p: any) => ({
+        cx: p.view.cx,
+        zoom: p.view.upp,
+        seeds: p.drops,
+        radius: p.camera.radius,
+      })),
+    );
+  const [left, right] = await state();
+  await rightClick(400, 400, 'Delete Viewport');
+  const [expanded] = await state();
+  check(
+    'the expanded graph keeps its zoom and seed',
+    expanded.cx !== 0 && expanded.zoom === right.zoom && expanded.seeds.length === 1,
+  );
+  await page.keyboard.press('ControlOrMeta+z');
+  const [camera, field] = await state();
+  check(
+    'undo restores the 3D camera separately from the 2D window',
+    camera.radius === left.radius && camera.seeds.length === 0 && field.zoom === right.zoom && field.seeds.length === 1,
+  );
+});
+
 await scenario('graph menu respects locks and mapped axes', async () => {
   await load(page, ['a = 1', 'view(x = 1..100, x = 10^X, locked)']);
   await rightClick(997, 697);
