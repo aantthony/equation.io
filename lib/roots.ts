@@ -26,17 +26,24 @@ export interface FoundRoot {
 
 const SAMPLES = 1536;
 
+/** The one-based position in roots(f), or roots(f, lo, hi) for a numeric search.
+ *  Rank polynomial roots before clipping so a pan cannot renumber them. */
+export interface IndexedRoot extends FoundRoot {
+  index: number;
+  range?: readonly [number, number];
+}
+
 /** All roots of f(v) in [lo, hi]. 'zero' means f is identically zero. */
-export function findRoots(f: Expr, v: string, lo: number, hi: number): FoundRoot[] | 'zero' {
+export function findRoots(f: Expr, v: string, lo: number, hi: number): IndexedRoot[] | 'zero' {
   if (!(hi > lo) || !isFinite(lo) || !isFinite(hi)) return [];
   const exact = polynomialRoots(f, v);
   if (exact === 'zero') return 'zero';
   if (exact) {
-    return exact
-      .filter(r => r.x >= lo && r.x <= hi)
-      .map(r => ({ x: r.x, mult: r.mult, exact: true, sym: r.sym, rootOf: r.rootOf }));
+    return exact.map((r, i) => ({ ...r, exact: true, index: i + 1 })).filter(r => r.x >= lo && r.x <= hi);
   }
-  return numericRoots(f, v, lo, hi);
+  const roots = numericRoots(f, v, lo, hi);
+  if (roots === 'zero') return roots;
+  return roots.map((r, i) => ({ ...r, index: i + 1, range: [lo, hi] }));
 }
 
 function numericRoots(f: Expr, v: string, lo: number, hi: number): FoundRoot[] | 'zero' {
