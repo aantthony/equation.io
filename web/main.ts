@@ -84,6 +84,7 @@ import { type Expr, freeVars, parseExpr, substVars, evaluate, canonicalName, wri
 import { typedEscape } from '../lib/escapes.ts';
 import { encodePayload, decodePayload } from '../lib/link.ts';
 import { type Classified, valueReadout } from '../lib/plot.ts';
+import { markerReferences } from '../lib/point-reference.ts';
 import {
   type SpecialPoint,
   mappedSpecialPoints,
@@ -114,7 +115,7 @@ import { type SurfaceMap, surfacePoint, surfaceMapping } from '../lib/surface-ma
 import { raySurface, surfacePixel, onSurface } from '../lib/surface-pick.ts';
 import { initPanelResize } from './panel-resize.ts';
 import { graphMenu, historyKey, type GraphAction, type GraphItem } from './graph-menu.ts';
-import { construction, type Anchor, type Shape } from './construction.ts';
+import { construction, trackingChoices, type Anchor, type Shape } from './construction.ts';
 import { initPanelSwipe } from './panel-swipe.ts';
 import { theme, initTheme, onThemeChange, toggleTheme } from './theme.ts';
 
@@ -2381,7 +2382,7 @@ function hoverEnvKey(cls: Classified): string {
 /**
  * Recompute eq's intercept/root points over a padded view range. Reads the
  * live view/env when it runs, so a queued row always lands current data;
- * only ever called from the deferred slot, never from an input handler.
+ * hover and drag previews defer cache misses to an idle slot.
  */
 function computeSpecialPoints(eq: Equation) {
   const cls = eq.cls;
@@ -2445,7 +2446,7 @@ function planeSpecialPoints(cls: Classified, plane: PlaneMap, halfW: number, hal
  * range — slightly out of date beats a frozen frame), or nothing if the
  * equation itself changed.
  */
-function pointsFor(eq: Equation): SpecialPoint[] {
+function pointsFor(eq: Equation, pick?: [number, number]): SpecialPoint[] {
   const cls = eq.cls;
   if (!cls || eq.error || !eq.cpu || eq.cpu.type !== 'implicit2d' || cls.animated) return [];
   const { halfW, halfH } = hoverHalfSpan();
@@ -2463,6 +2464,18 @@ function pointsFor(eq: Equation): SpecialPoint[] {
     c.yhi - c.ylo <= 6 * halfH
   ) {
     return c.pts;
+  }
+  // A click can beat the first idle slot. Trace first so a cold click in
+  // empty space doesn't synchronously search every curve in the document.
+  if (pick) {
+    const sx = app.view.upp * (window.devicePixelRatio || 1);
+    const trace = tracerFor(eq);
+    const hit = trace?.(pick[0], pick[1], sx, sx / (app.view.ratio ?? 1));
+    if (!trace || (hit && hit.dist < MARKER_PX + 1)) {
+      spQueue.delete(eq);
+      computeSpecialPoints(eq);
+      return eq.spCache?.pts ?? [];
+    }
   }
   scheduleSpecialPoints(eq);
   return c && c.text === eq.text && c.env === envKey ? c.pts : [];
@@ -2560,40 +2573,43 @@ export function followSurfaceHover() {
   withPanel(p, () => updateHover(lastHoverAt!.x, lastHoverAt!.y));
 }
 
+const MARKER_PX = 16;
+
+/** Hover and construction share the same marker, even before a tooltip
+ *  appears. A continuously traced position along a curve isn't a marker. */
+function nearestMarker(clientX: number, clientY: number, screen: ReturnType<typeof screenMap>, immediate = false) {
+  const { rect, toSx, toSy } = screen;
+  let best: { eq: Equation; pt: SpecialPoint; distance: number } | undefined;
+  let bestD = MARKER_PX;
+  const pick = immediate ? toMath(clientX, clientY) : undefined;
+  const here = panels.indexOf(app.cur);
+  for (const eq of equations) {
+    if (panelOf(eq) !== here) continue;
+    const points = eq.cpu?.type === 'system' ? systemSolutions(eq) : pointsFor(eq, pick);
+    for (const pt of points) {
+      const d = Math.hypot(toSx(pt.x) + rect.left - clientX, toSy(pt.y) + rect.top - clientY);
+      if (d < bestD) {
+        bestD = d;
+        best = { eq, pt, distance: d };
+      }
+    }
+  }
+  return best;
+}
+
 function updateHover(clientX: number, clientY: number) {
   if (app.mode !== '2d') {
     hoverCamera = cameraKey(app.camera);
     setHover(surfaceHover(clientX, clientY));
     return;
   }
-  const { rect, toSx, toSy } = screenMap();
-  const mx = clientX - rect.left;
-  const my = clientY - rect.top;
-  let best: Hover | null = null;
-  let bestD = 16; // CSS px pick radius
-  const here = panels.indexOf(app.cur);
-  const maps = panelMaps(app.cur);
-  for (const eq of equations) {
-    if (panelOf(eq) !== here) continue;
-    for (const pt of pointsFor(eq)) {
-      const d = Math.hypot(toSx(pt.x) - mx, toSy(pt.y) - my);
-      if (d < bestD) {
-        bestD = d;
-        best = { pt, color: cssColor(baseColor(eq)), panel: app.cur };
-      }
-    }
-    // A system's solutions, as last drawn.
-    for (const pt of systemSolutions(eq)) {
-      const d = Math.hypot(toSx(pt.x) - mx, toSy(pt.y) - my);
-      if (d < bestD) {
-        bestD = d;
-        best = { pt, color: cssColor(baseColor(eq)), panel: app.cur };
-      }
-    }
-  }
+  const marker = nearestMarker(clientX, clientY, screenMap());
+  let best: Hover | null = marker ? { pt: marker.pt, color: cssColor(baseColor(marker.eq)), panel: app.cur } : null;
   // No notable point near: trace the nearest curve instead, reading (x, y)
   // off wherever the pointer sits along it.
   if (!best) {
+    const maps = panelMaps(app.cur);
+    const here = panels.indexOf(app.cur);
     const uppCss = app.view.upp * (window.devicePixelRatio || 1);
     const sx = uppCss;
     const sy = uppCss / (app.view.ratio ?? 1);
@@ -2693,7 +2709,7 @@ function surfaceHover(clientX: number, clientY: number): Hover | null {
     return at ? { p, at, dist: Math.hypot(at[0] - mx, at[1] - my) } : null;
   };
   let best: Hover | null = null;
-  let bestD = 16; // CSS px, as in 2D
+  let bestD = MARKER_PX;
   for (const d of app.cur.surfaceDots) {
     const n = near(d.x, d.y);
     if (!n || n.dist >= bestD || !seen(n.p)) continue;
@@ -2948,9 +2964,10 @@ function setGrid(panel: Panel, mode: Panel['gridMode']) {
 
 /** Pick the nearest point, or the position for a new point.
  *  In space the reference grid is z = 0. An on(…) panel uses its surface. */
-function pickPoint(x: number, y: number): Anchor | undefined {
+function pickPoint(x: number, y: number, immediate = true): Anchor | undefined {
   const panel = app.cur;
-  const { rect, toSx, toSy } = screenMap();
+  const screen = screenMap();
+  const { rect, toSx, toSy } = screen;
   const on = surfaceAt(x, y);
   const ray = app.mode === '3d' && !on ? cameraRay(x, y) : null;
   const project = on?.toCanvas ?? ray?.toCanvas;
@@ -2966,20 +2983,35 @@ function pickPoint(x: number, y: number): Anchor | undefined {
       distance = d;
     }
   }
+  let anchor: Anchor | undefined = best && { row: best.row, coords: best.pos, snapped: true };
+  if (app.mode === '2d' && !panel.lattice) {
+    const marker = nearestMarker(x, y, screen, immediate);
+    if (marker && (!best || marker.distance < distance - 1e-6)) {
+      const { x: sx, y: sy } = marker.pt;
+      const maps = panelMaps(panel);
+      const coords = maps?.plane
+        ? planeToWorld(maps.plane, sx, sy)
+        : [maps?.x ? toWorld(maps.x, sx) : sx, maps?.y ? toWorld(maps.y, sy) : sy];
+      if (coords.every(Number.isFinite)) {
+        anchor = { coords, snapped: true, derived: marker };
+        distance = marker.distance;
+      }
+    }
+  }
   // A dot in a list or solution set has no row of its own to name or
   // delete. Snap to its position, preferring a live reference on a tie.
   if (panel.dots.length > panel.pointRows.length && canDraw()) {
     let nearest;
     for (const dot of panel.dots) {
       const d = Math.hypot(toSx(dot.x) + rect.left - x, toSy(dot.y) + rect.top - y);
-      if (d < distance || (!best && d === distance)) {
+      if (d < distance || (!anchor && d === distance)) {
         nearest = dot;
         distance = d;
       }
     }
     if (nearest) return { coords: [nearest.x, nearest.y], snapped: true };
   }
-  if (best) return { row: best.row, coords: best.pos, snapped: true };
+  if (anchor) return anchor;
   let coords: number[];
   if (on) {
     if (!on.hit) return;
@@ -3025,7 +3057,8 @@ function deletePoint(point: Equation) {
   });
 }
 
-function pointAction(panel: Panel, { row, coords }: Anchor): GraphAction {
+function pointAction(panel: Panel, anchor: Anchor): GraphAction {
+  const { row, coords, derived } = anchor;
   if (row)
     return {
       shortcut: 'Delete',
@@ -3033,8 +3066,16 @@ function pointAction(panel: Panel, { row, coords }: Anchor): GraphAction {
       detail: stripNote(row.text),
       run: () => deletePoint(row),
     };
-  const point = pointText(coords);
-  return { shortcut: 'p', label: 'Add Point', detail: point, run: () => editGraph(() => appendPanelRow(panel, point)) };
+  return {
+    shortcut: 'p',
+    label: 'Add Point',
+    detail: derived && !derived.pt.alternate ? derived.pt.lines[0] : pointText(coords),
+    run: () =>
+      editGraph(() => {
+        const expression = derived && useMarkers(panel, [anchor])?.get(derived.pt);
+        appendPanelRow(panel, expression ?? pointText(coords));
+      }),
+  };
 }
 
 // The straight-line and elliptical previews are exact in Cartesian views.
@@ -3042,16 +3083,35 @@ function canDraw() {
   return app.mode === '2d' && !app.cur.lattice && !panelMaps(app.cur);
 }
 
-function pickAnchor(x: number, y: number): Anchor | undefined {
-  if (canDraw()) return pickPoint(x, y);
+function pickAnchor(x: number, y: number, immediate: boolean): Anchor | undefined {
+  if (canDraw()) return pickPoint(x, y, immediate);
+}
+
+/** Only a committed edit may extract a function or name a point. */
+function useMarkers(panel: Panel, anchors: Anchor[]) {
+  const markers = anchors.flatMap(p => p.derived ?? []);
+  if (!markers.length || panelMaps(panel)) return;
+  const { expressions, rewrites } = markerReferences(
+    equations,
+    markers,
+    app.defs,
+    ref => lookupFile(ref.file, ref.hash)?.table ?? null,
+  );
+  for (const [eq, { definition, plot }] of rewrites) {
+    addEquation(definition, equations.indexOf(eq));
+    eq.text = plot;
+  }
+  return expressions;
 }
 
 function addShape(panel: Panel, shape: Shape, start: Anchor, end: Anchor) {
   editGraph(() => {
+    const markers = useMarkers(panel, [start, end]);
     // Leave draggable handles for the next construction. Allocate both names
     // before recompiling, without shadowing a definition in another panel.
     const used = new Set(app.defs.names.keys());
-    function reference({ coords, row }: Anchor): string {
+    function reference({ coords, row, derived }: Anchor): string {
+      if (derived) return markers?.get(derived.pt) ?? pointText(coords);
       if (row?.def?.kind === 'const') return writtenName(row.def.name);
       if (row && !splitPair(stripNote(row.text).trim())) return pointText(coords);
       const name = [...'ABCDEFGHIJKLMNOPQRSTUVW'].find(n => !used.has(n)) ?? freeTableName('P_1', used);
@@ -3114,6 +3174,7 @@ function graphActions(x: number, y: number, key?: GraphAction['shortcut']): Grap
     ],
     point ? [pointAction(p, point)] : [],
     point && canDraw() ? drawing.actions(point) : [],
+    point && canDraw() ? trackingChoices(point, 'Track') : [],
     [
       view('+', 'Zoom In', () => zoomAt(x, y, 0.5)),
       view('-', 'Zoom Out', () => zoomAt(x, y, 2)),

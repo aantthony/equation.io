@@ -257,6 +257,7 @@ export function legacyCallArgs(name: string, args: readonly Expr[]): readonly Ex
     'geodesic',
     // sort((s, sin(s)), s): the points to order, then their key.
     'sort',
+    'roots',
     'fourier',
     'reconstruct',
     // A stack is a tuple, whole: push((1, 2), 3) is (1, 2, 3).
@@ -319,6 +320,7 @@ export const FUNCTIONS = new Set([
   'stdev',
   'median',
   'sort',
+  'roots',
   'hist',
   // A tuple as a stack: push(s, a) appends, pop(s) drops the last, top(s)
   // reads it (a tuple-valued recurrence's step, lib/seq.ts).
@@ -432,6 +434,7 @@ export const SHADOWABLE_FNS: ReadonlySet<string> = new Set([
   'stdev',
   'median',
   'sort',
+  'roots',
   'hist',
   'grad',
   'div',
@@ -1300,7 +1303,7 @@ function* addImplicitTokens(bare: Iterable<Token>): Iterable<Token> {
       // shadowable, so `mean = [1, 4, 2]` then `mean[2]` is an index.
       // A sequence also takes its index in braces or parens, as its
       // recurrence row is written: a_{n+1}, a_(n-1), a_{10}.
-      // A sort(…) is a tuple, so it indexes as one: sort(L)[2]. A list
+      // sort(…) and roots(…) return tuples, so they index as one. A list
       // literal written right against its index, [3, 1, 2][2], is indexed
       // too, so it can say it has no order. A bracket index is written
       // right against what it indexes: with a space, L [2], sort(L) [2] and
@@ -1315,7 +1318,7 @@ function* addImplicitTokens(bare: Iterable<Token>): Iterable<Token> {
           : token.str === '[' &&
             touching &&
             last!.type === 'parenclose' &&
-            (closed === 'sort' || closed === '[list]' || closed === '[at]'));
+            (closed === 'sort' || closed === 'roots' || closed === '[list]' || closed === '[at]'));
       const isFnCall =
         !isIndex &&
         !path?.includes('.') &&
@@ -1329,9 +1332,11 @@ function* addImplicitTokens(bare: Iterable<Token>): Iterable<Token> {
 
     const afterDot = last?.type === 'operator' && last.str === '.';
     if (emit.type === 'parenopen') {
-      opened.push(
-        emit.call ? (builtinFn(last!.str) ?? last!.str) : indexing ? '[at]' : emit.str === '[' ? '[list]' : null,
-      );
+      if (emit.call) {
+        const name = builtinFn(last!.str) ?? last!.str;
+        // A document's own roots(x)[1] was already a product.
+        opened.push(name === 'roots' && activeUserFns.has(last!.str) ? null : name);
+      } else opened.push(indexing ? '[at]' : emit.str === '[' ? '[list]' : null);
     }
     closed = emit.type === 'parenclose' ? (opened.pop() ?? null) : null;
     if (inLeibniz && emit.type === 'operator' && emit.str !== '^' && emit.str !== '!' && emit.str !== '.')

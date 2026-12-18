@@ -61,6 +61,8 @@ import {
 import { HASH_TOKEN_LEN, shortHash } from './hash.ts';
 import { hasInterval, hiddenInterval } from './interval.ts';
 import { isReductionCall, reduceOverSet } from './measure.ts';
+import { polynomialRoots } from './poly.ts';
+import { findRoots } from './roots.ts';
 import { expandInt, integral, stripDx, usesIntegral, type StripDx } from './integrate.ts';
 import { HULL_TUPLE } from './hull-value.ts';
 import { expandClosedSums, expandSum } from './sums.ts';
@@ -1931,6 +1933,56 @@ function hullTuple(e: Expr, ctx: Ctx): Expr {
   return ctx.opts.written({ kind: 'call', name: HULL_TUPLE, args: e.args });
 }
 
+/** roots(f) and roots(f(x), lo, hi) produce an ordered tuple, even for
+ *  zero or one root. As with numeric measures, reading static coefficients
+ *  here makes slider changes recompute the result. */
+function resolveRoots(args: Expr[], { getFn, opts }: Ctx): Expr {
+  if (args.length !== 1 && args.length !== 3)
+    throw new Error('Write roots(f) for a polynomial or roots(f, lo, hi) to search an interval.');
+  let body = args[0];
+  // Inside roots, a prime on a named function differentiates with respect
+  // to its argument. Primes on states and coordinates keep their own syntax.
+  const name = body.kind === 'var' ? body.name : '';
+  const base = name.replace(/'+$/, '');
+  const primes = name.length - base.length;
+  const fn = base && !opts.params?.has(base) && getFn(base);
+  if (primes && !fn) throw new Error(`For roots(${name}), define ${base} as a function of one variable.`);
+  if (fn) {
+    if (primes > 2) throw new Error("Use roots(f') or roots(f'') for first or second derivative roots.");
+    if (fn.params.length !== 1 || (fn.params[0] !== 'x' && freeVars(fn.body).has('x')))
+      throw new Error('roots needs a function of one variable.');
+    body = substVars(fn.body, { [fn.params[0]]: { kind: 'var', name: 'x' } });
+  }
+  body = throughFields(body, opts);
+  if (opts.written) body = opts.written(body);
+  if (body.kind === 'vec' || isSeq(body) || body.kind === 'ineq' || isComplexValued(body))
+    throw new Error('roots needs a real scalar function.');
+  const vars = freeVars(body);
+  const axes = [...vars].filter(v => SPACE.has(v));
+  if (axes.length > 1) throw new Error('roots needs a function of one variable.');
+  const axis = axes[0] ?? 'x';
+  const fixed = (v: string): number => {
+    const value = opts.params?.has(v) ? undefined : opts.consts?.[v];
+    if (value === undefined || !Number.isFinite(value))
+      throw new Error(`roots needs fixed coefficients and bounds. ${v} has no fixed numeric value.`);
+    return value;
+  };
+  const values = Object.fromEntries([...vars].filter(v => v !== axis).map(v => [v, num(fixed(v))]));
+  // Match the hover solver's order. In particular, (x-a)^n with n = 2
+  // needs the polynomial power rule at x = a, where division by x-a fails.
+  let f = substVars(body, values);
+  for (let i = 0; i < primes; i++) f = diff(f, axis);
+  const bounds = args
+    .slice(1)
+    .map(arg => evaluate(arg, Object.fromEntries([...freeVars(arg)].map(v => [v, fixed(v)]))));
+  if (bounds.length && (!bounds.every(Number.isFinite) || bounds[0] >= bounds[1]))
+    throw new Error('roots needs finite bounds with lo < hi.');
+  const roots = bounds.length ? findRoots(f, axis, bounds[0], bounds[1]) : polynomialRoots(f, axis);
+  if (!roots) throw new Error('For a numerical search, give roots an interval, like roots(sin(x), -5, 5).');
+  if (roots === 'zero') throw new Error('Every input is a root. There is no finite tuple of roots.');
+  return withAxes({ kind: 'list', items: roots.map(r => num(r.x)) }, [tupleAxis(roots.length)]);
+}
+
 function rx(e: Expr, ctx: Ctx): Expr {
   const { getFn } = ctx;
   switch (e.kind) {
@@ -2187,6 +2239,7 @@ function rx(e: Expr, ctx: Ctx): Expr {
         // another function's body they wait for that function's call.
         return ctx.opts.params ? inlined : writeConditions(inlined, namedConditionOf(ctx));
       }
+      if (e.name === 'roots') return resolveRoots(args, ctx);
       if (STACK_FNS.has(e.name)) return stackCall(e.name, args) ?? { kind: 'call', name: e.name, args };
       if (VECTOR_OPS.has(e.name)) return vectorCalculus(e.name, args, ctx);
       if (CURVE_OPS.has(e.name)) return curveGeometry(e.name, args, ctx);

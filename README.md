@@ -344,6 +344,32 @@ Drag a point to move every shape that uses it. Delete Point removes the
 point and all shapes that depend on it, including shapes in other panels.
 One undo restores them together.
 
+**Add Point** and the drawing tools also snap to the intercepts, extrema
+and inflection points shown on hover. For example, drawing from the
+y-intercept of `y = 3 - x^2` to B creates `f(x) = 3 - x^2`, `y = f(x)`
+and `segment((0, f(0)), B)`. Editing f moves the endpoint. If the graph
+already uses a named function, the tools reuse it.
+
+If a local minimum is also an intercept, the menu defaults to the
+intercept. Choose **local minimum** under **Track** before adding a point
+or drawing a shape. After a right-drag you can choose what to track for
+each endpoint separately.
+
+Use `(roots(f)[2], 0)` for the right x-intercept of that parabola.
+`roots(f)` lists a polynomial's distinct real roots in increasing order,
+starting at 1, including roots outside the window. For other functions,
+`roots(f, lo, hi)` searches a fixed interval numerically and can miss roots.
+An index that no longer exists gives a row error. Markers without a
+supported expression, such as an implicit curve's off-axis extrema,
+use their coordinates at the time of the click.
+
+For `f(x) = x^3 - 3x`, the local minimum is
+`(roots(f')[2], f(roots(f')[2]))`. The derivative changes from negative
+to positive there. The index counts all stationary points from left to
+right, including the maximum at x = −1. Editing f keeps the same index,
+so the type of stationary point can change. Use `roots(f', lo, hi)` to
+search an interval or `roots(f'')` for roots of the second derivative.
+
 Graph shortcuts work directly on the graph and in the menu. They apply
 to the panel under the pointer. Each panel has one selected grid mode.
 

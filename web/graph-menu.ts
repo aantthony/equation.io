@@ -42,6 +42,8 @@ export interface GraphAction {
   detail?: string;
   checked?: boolean;
   groupLabel?: string;
+  /** A radio choice that configures the next command in this menu. */
+  keepOpen?: boolean;
   disabled?: boolean;
   preview?: () => void;
   run: () => void;
@@ -261,7 +263,12 @@ export function graphMenu(canvas: HTMLCanvasElement) {
           button.setAttribute('aria-keyshortcuts', ariaKeys[key] ?? key);
           button.append(kbd);
         }
-        button.addEventListener('click', () => choose(action));
+        button.addEventListener('click', () => {
+          if (!action.keepOpen) return choose(action);
+          for (const option of container.querySelectorAll('[role="menuitemradio"]'))
+            option.setAttribute('aria-checked', String(option === button));
+          action.run();
+        });
         if (action.preview && !action.disabled) {
           button.addEventListener('pointerenter', () => button.focus({ preventScroll: true }));
           button.addEventListener('focus', action.preview);
