@@ -16,13 +16,18 @@ import { usesComplex } from './complex.ts';
 import { diff } from './diff.ts';
 import { type Expr, evaluate, freeVars, substVars } from './expr.ts';
 import { fieldEvaluator } from './flow.ts';
-import { type FoundRoot, findRoots } from './roots.ts';
+import { type FoundRoot, type IndexedRoot, findRoots } from './roots.ts';
 
 export interface SpecialPoint {
   x: number;
   y: number;
   /** Tooltip lines, e.g. ['x-intercept', 'x = 1.41421356237', 'double root']. */
   lines: string[];
+  /** Which equation produced the point. */
+  source?: { kind: 'x-intercept' | 'y-intercept' | 'stationary' | 'inflection'; root: IndexedRoot };
+  /** An intercept and a turning point can move apart after a slider edit.
+   *  Keep the derivative root available even when they share one tooltip. */
+  alternate?: SpecialPoint;
 }
 
 const NUM0: Expr = { kind: 'num', value: 0 };
@@ -128,7 +133,7 @@ export function specialPoints(F: Expr, xlo: number, xhi: number, ylo: number, yh
       const lines = ['x-intercept', ...valueLines('x', r)];
       const m = multText(r.mult);
       if (m) lines.push(m);
-      pts.push({ x: r.x, y: 0, lines });
+      pts.push({ x: r.x, y: 0, lines, source: { kind: 'x-intercept', root: r } });
     }
   }
   if (yr !== 'zero') {
@@ -140,7 +145,7 @@ export function specialPoints(F: Expr, xlo: number, xhi: number, ylo: number, yh
       const lines = ['y-intercept', ...valueLines('y', r)];
       const m = multText(r.mult);
       if (m) lines.push(m);
-      pts.push({ x: 0, y: r.x, lines });
+      pts.push({ x: 0, y: r.x, lines, source: { kind: 'y-intercept', root: r } });
     }
   }
   for (const p of extremaPoints(F, xlo, xhi, ylo, yhi)) mergePoint(pts, p, xhi - xlo, yhi - ylo);
@@ -152,7 +157,11 @@ export function specialPoints(F: Expr, xlo: number, xhi: number, ylo: number, yh
 function mergePoint(pts: SpecialPoint[], p: SpecialPoint, w: number, h: number) {
   const same = pts.find(q => Math.abs(q.x - p.x) <= w * 1e-9 && Math.abs(q.y - p.y) <= h * 1e-9);
   if (!same) pts.push(p);
-  else if (!same.lines[0].includes(p.lines[0])) same.lines[0] += `, ${p.lines[0]}`;
+  else if (!same.lines[0].includes(p.lines[0])) {
+    same.lines[0] += `, ${p.lines[0]}`;
+    const kind = same.source?.kind;
+    if (p.source && (kind === 'x-intercept' || kind === 'y-intercept')) same.alternate = p;
+  }
 }
 
 /** Sign of g just left and right of x, stepping a little short of the
@@ -163,7 +172,7 @@ function sidesOf(g: Expr, x: number, gap: number): [number, number] {
 }
 
 /** Root list of e over [lo, hi], or [] when that fails or e ≡ 0. */
-function rootsOf(e: Expr, v: string, lo: number, hi: number): FoundRoot[] {
+function rootsOf(e: Expr, v: string, lo: number, hi: number): IndexedRoot[] {
   try {
     const r = findRoots(e, v, lo, hi);
     return r === 'zero' ? [] : r;
@@ -201,10 +210,10 @@ function graphExtrema(f: Expr, xlo: number, xhi: number, ylo: number, yhi: numbe
     d2 = null;
   }
   const out: SpecialPoint[] = [];
-  const at = (r: FoundRoot, kind: string) => {
+  const at = (r: IndexedRoot, heading: string, kind: 'stationary' | 'inflection' = 'stationary') => {
     const y = evalAt(f, { x: r.x });
     if (!isFinite(y) || y < ylo || y > yhi) return;
-    out.push({ x: r.x, y, lines: [kind, ...valueLines('x', r), `y = ${fmtRoot(y)}`] });
+    out.push({ x: r.x, y, lines: [heading, ...valueLines('x', r), `y = ${fmtRoot(y)}`], source: { kind, root: r } });
   };
   const stationary = rootsOf(d1, 'x', xlo, xhi);
   const g1 = gaps(stationary, xhi - xlo);
@@ -220,7 +229,7 @@ function graphExtrema(f: Expr, xlo: number, xhi: number, ylo: number, yhi: numbe
     bends.forEach((r, i) => {
       if (stationary.some(s => Math.abs(s.x - r.x) <= (xhi - xlo) * 1e-9)) return;
       const [l, rt] = sidesOf(d2, r.x, g2[i]);
-      if (l && rt && l !== rt) at(r, 'inflection point');
+      if (l && rt && l !== rt) at(r, 'inflection point', 'inflection');
     });
   }
   return out;

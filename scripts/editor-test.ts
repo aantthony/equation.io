@@ -552,6 +552,118 @@ async function rightDrag(x: number, y: number, toX: number, toY: number) {
   await page.mouse.up({ button: 'right' });
 }
 
+await scenario('construct from a parabola’s intercepts', async () => {
+  const rows = ['a = 3', 'view(x = -6..4)', 'y = a - x^2 #e24 peak', 'B = (2, -1)'];
+  await load(page, rows);
+  await rightClick(608, 57);
+  check(
+    'the menu defaults to the y-intercept',
+    await graphMenu.getByRole('menuitemradio', { name: 'y-intercept', checked: true }).isVisible(),
+  );
+  check('a marker cannot delete its source curve', !(await graphItem('Delete Point').count()));
+  await page.keyboard.press('s');
+  await page.mouse.move(806, 449);
+  check('the preview leaves the equation inline', String(await rowTexts(page)) === String(rows));
+  await page.mouse.click(806, 449);
+  const plot = ['f(x) = a - x^2', 'y = f(x) #e24 peak', rows[3]];
+  check(
+    'a segment uses the intercept directly and keeps the note on the graph',
+    (await rowTexts(page)).slice(2).join(';') === [...plot, 'segment((0, f(0)), B)'].join(';'),
+  );
+  await page.keyboard.press('ControlOrMeta+z');
+  check('one undo reverses extraction and drawing', String(await rowTexts(page)) === String(rows));
+  await rightDrag(432, 342, 779, 356);
+  await page.keyboard.press('s');
+  const chord = 'segment((roots(f)[1], 0), (roots(f)[2], 0))';
+  check('both roots share one definition', (await rowTexts(page)).slice(2).join(';') === [...plot, chord].join(';'));
+  await rightClick(780, 355, 'Add Point');
+  check('Add Point reuses the named graph', (await rowTexts(page)).slice(5).join(';') === chord + ';(roots(f)[2], 0)');
+  await page.reload();
+  await page.waitForSelector('.eq-slider-range');
+  await page
+    .locator('.eq-slider-range')
+    .first()
+    .evaluate((slider: HTMLInputElement) => {
+      slider.value = '4';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  await rightClick(800, 350);
+  check(
+    'after reload and a slider edit the explicit point follows the root and wins the tie',
+    (await graphItem('Delete Point').count()) === 1 &&
+      (await page.evaluate(() => (window as any).__eq.equations.every((row: any) => !row.error))),
+  );
+});
+
+await scenario('track a local minimum that starts on the y-axis', async () => {
+  const rows = ['a = 0', 'view(x = -5..5)', 'y = (x-a)^2 + 1'];
+  await load(page, rows);
+  await rightClick(506, 252);
+  const track = graphMenu.getByRole('group', { name: 'Track', exact: true });
+  const minimum = track.getByRole('menuitemradio', { name: 'local minimum' });
+  await minimum.click({ timeout: 2000 });
+  check(
+    'choosing the minimum leaves the menu open and the equation intact',
+    (await minimum.isChecked()) && String(await rowTexts(page)) === String(rows),
+  );
+  await graphItem('Add Point').click({ timeout: 2000 });
+  check(
+    'the minimum uses the derivative instead of fixing x at zero',
+    (await rowTexts(page)).at(-1) === "(roots(f')[1], f(roots(f')[1]))",
+  );
+  await page.reload();
+  await page
+    .locator('.eq-slider-range')
+    .first()
+    .evaluate((slider: HTMLInputElement) => {
+      slider.value = '2';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  await rightClick(700, 250);
+  check(
+    'the saved minimum moves away from the axis with the slider',
+    (await graphItem('Delete Point').count()) === 1 &&
+      (await page.evaluate(() => (window as any).__eq.equations.every((row: any) => !row.error))),
+  );
+});
+
+await scenario('choose the local minimum at a double root when drawing', async () => {
+  const rows = ['a = 2', 'view(x = -5..5)', 'y = (x-a)^2', 'A = (0, 1)'];
+  await load(page, rows);
+  await rightDrag(500, 250, 703, 352);
+  const track = graphMenu.getByRole('group', { name: 'Track second point' });
+  await track.getByRole('menuitemradio', { name: 'local minimum' }).click({ timeout: 2000 });
+  await page.keyboard.press('s');
+  check(
+    'the segment tracks the minimum at the second endpoint',
+    (await rowTexts(page)).at(-1) === "segment(A, (roots(f')[1], f(roots(f')[1])))",
+  );
+  await page.keyboard.press('ControlOrMeta+z');
+  check('one undo restores the inline curve', String(await rowTexts(page)) === String(rows));
+  await rightClick(700, 350);
+  check(
+    'a fresh pick still defaults to the x-intercept',
+    await graphMenu.getByRole('menuitemradio', { name: 'x-intercept', checked: true }).isVisible(),
+  );
+});
+
+await scenario('right drag to a stationary point with a function name already taken', async () => {
+  const rows = ['f = 1', 'view(x = -5..5)', 'y = (x - 2)^2 + f', 'A = (0, 0)'];
+  await load(page, rows);
+  await rightDrag(500, 350, 695, 255);
+  await page.keyboard.press('Escape');
+  check('cancelling the shape picker leaves the graph alone', String(await rowTexts(page)) === String(rows));
+  await rightDrag(500, 350, 695, 255);
+  await page.keyboard.press('l');
+  check(
+    'the second endpoint tracks the derivative root without shadowing f',
+    (await rowTexts(page)).at(-1) === "line(A, (roots(g')[1], g(roots(g')[1])))" &&
+      (await page.evaluate(() => (window as any).__eq.equations.every((row: any) => !row.error))),
+  );
+});
+
 await scenario('right-drag snaps both ends before choosing a shape', async () => {
   const rows = ['a = 1', 'view(x = -5..5, ratio = 2)', 'A = (a + 1, sin(0))', 'B = (0, 0.5)'];
   await load(page, rows);
