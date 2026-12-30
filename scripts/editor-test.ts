@@ -67,7 +67,7 @@ async function caretTo(page: Page, line: number, offset: number) {
   );
 }
 
-const server = spawn(`${ROOT}node_modules/.bin/vite`, ['--port', String(PORT), '--strictPort'], {
+const server = spawn(`${ROOT}node_modules/.bin/vite`, ['web', '--port', String(PORT), '--strictPort'], {
   cwd: ROOT,
   stdio: 'ignore',
 });

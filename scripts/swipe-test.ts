@@ -122,7 +122,7 @@ async function load(page: Page, rows: string[]) {
   await page.waitForSelector('.eq-line');
 }
 
-const server = spawn(`${ROOT}node_modules/.bin/vite`, ['--port', String(PORT), '--strictPort'], {
+const server = spawn(`${ROOT}node_modules/.bin/vite`, ['web', '--port', String(PORT), '--strictPort'], {
   cwd: ROOT,
   stdio: 'ignore',
 });

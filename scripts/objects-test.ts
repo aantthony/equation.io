@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const origin = 'http://localhost:5198';
-const server = spawn(root + 'node_modules/.bin/vite', ['--port', '5198', '--strictPort'], {
+const server = spawn(root + 'node_modules/.bin/vite', ['web', '--port', '5198', '--strictPort'], {
   cwd: root,
   stdio: 'ignore',
 });
