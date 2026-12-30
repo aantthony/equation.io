@@ -78,14 +78,24 @@ Agent-facing surface:
 pnpm web        # dev server (grapher + worker API)
 pnpm test       # vitest
 pnpm typecheck  # lib + web + worker
-pnpm web:build  # build to dist-web/ (client + worker)
-pnpm deploy     # build and deploy to Cloudflare
+pnpm web:build  # build to web/.cloudflare/ (client + worker)
+pnpm deploy     # build and deploy to Cloudflare; needs `pnpm cf auth login`
 ```
+
+Workers Builds deploys `main` and uploads a preview of every other branch. Its
+commands are set in the Cloudflare dashboard, under the Worker's Settings >
+Builds:
+
+| Setting | Command |
+| --- | --- |
+| Build command | `pnpm run web:build` |
+| Deploy command | `cd web && npx cf deploy --prebuilt` |
+| Version command | `cd web && npx cf workers versions create --prebuilt` |
 
 ### Traffic and MCP usage
 
 ```sh
-pnpm traffic 7     # needs `wrangler login`
+pnpm traffic 7     # needs `npx wrangler login`
 ```
 
 Site visitors come from Cloudflare's own zone analytics. The script counts

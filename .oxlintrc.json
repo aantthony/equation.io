@@ -18,5 +18,5 @@
     "typescript/restrict-template-expressions": "off",
     "typescript/require-array-sort-compare": "off"
   },
-  "ignorePatterns": ["dist-web/**", "coverage/**", "worker-configuration.d.ts"]
+  "ignorePatterns": ["**/.cloudflare/**", "coverage/**"]
 }

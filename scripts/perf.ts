@@ -200,7 +200,7 @@ const taken = await fetch(ORIGIN).then(
 );
 if (taken) throw new Error(`something is already listening on ${ORIGIN} — stop it and rerun`);
 
-const vite = spawn(`${ROOT}node_modules/.bin/vite`, ['--port', String(PORT), '--strictPort'], {
+const vite = spawn(`${ROOT}node_modules/.bin/vite`, ['web', '--port', String(PORT), '--strictPort'], {
   cwd: ROOT,
   stdio: 'ignore',
 });

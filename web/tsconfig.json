@@ -12,5 +12,6 @@
     "types": ["vite/client"]
   },
   "include": [".", "../lib"],
-  "exclude": ["../lib/**/*.test.ts"]
+  // The two configs are Node's, not the browser's.
+  "exclude": ["../lib/**/*.test.ts", "vite.config.ts", "cloudflare.config.ts"]
 }

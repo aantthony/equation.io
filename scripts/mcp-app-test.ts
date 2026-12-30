@@ -1,4 +1,4 @@
-/** Production sandbox smoke test, run by scripts/prod-test.ts (wrangler on 5198). */
+/** Production sandbox smoke test, run by scripts/prod-test.ts (vite preview on 5198). */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 

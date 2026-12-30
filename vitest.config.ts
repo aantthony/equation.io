@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-// Separate from vite.config.ts (whose root is web/ for the graphing app):
+// Separate from web/vite.config.ts, which builds the graphing app:
 // tests live under lib/.
 export default defineConfig({
   test: {

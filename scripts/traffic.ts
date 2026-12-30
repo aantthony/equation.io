@@ -19,7 +19,9 @@
  * Engine, which wrangler's login can't read: set CLOUDFLARE_API_TOKEN to a
  * token with Account Analytics: Read to include them.
  *
- * Uses your wrangler login (`wrangler login`) for the zone analytics.
+ * Uses your wrangler login (`npx wrangler login`) for the zone analytics, and
+ * fetches wrangler only for that. cf can't stand in: it has no command that
+ * prints its login's token, and `cf sql query` has no client IP or method.
  */
 import { execFileSync } from 'node:child_process';
 
@@ -33,7 +35,7 @@ type Json = Record<string, any>;
 
 // Without CLOUDFLARE_API_TOKEN, which wrangler would hand back instead of the login.
 const { CLOUDFLARE_API_TOKEN: _, ...loginEnv } = process.env;
-const login = execFileSync('npx', ['wrangler', 'auth', 'token'], {
+const login = execFileSync('npx', ['--yes', 'wrangler@4', 'auth', 'token'], {
   encoding: 'utf8',
   env: loginEnv,
   stdio: ['ignore', 'pipe', 'inherit'],
