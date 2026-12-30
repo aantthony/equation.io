@@ -78,14 +78,14 @@ Agent-facing surface:
 pnpm web        # dev server (grapher + worker API)
 pnpm test       # vitest
 pnpm typecheck  # lib + web + worker
-pnpm web:build  # build to dist-web/ (client + worker)
-pnpm deploy     # build and deploy to Cloudflare
+pnpm web:build  # build to web/.cloudflare/ (client + worker)
+pnpm deploy     # build and deploy to Cloudflare; needs `pnpm cf auth login`
 ```
 
 ### Traffic and MCP usage
 
 ```sh
-pnpm traffic 7     # needs `wrangler login`
+pnpm traffic 7     # needs `npx wrangler login`
 ```
 
 Site visitors come from Cloudflare's own zone analytics. The script counts

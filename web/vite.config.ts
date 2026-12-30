@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { cloudflare } from '@cloudflare/vite-plugin';
 import { defineConfig, type Plugin } from 'vite';
-import { CATALOG_FILES } from './worker/catalog.ts';
+import { CATALOG_FILES } from '../worker/catalog.ts';
 
 /**
  * Hosts keep the MCP App page they were served: ChatGPT stores a copy with
@@ -76,7 +76,6 @@ function aiCatalog(): Plugin {
 }
 
 export default defineConfig({
-  root: 'web',
   html: {
     additionalAssetSources: {
       // Hash classic scripts as assets, preserving parser-blocking execution.
@@ -90,8 +89,6 @@ export default defineConfig({
   },
   server: process.env.PORT ? { port: Number(process.env.PORT), strictPort: true } : undefined,
   build: {
-    outDir: '../dist-web',
-    emptyOutDir: true,
     // The CSP's font-src 'self' refuses data: URIs, so small font subsets
     // must ship as files rather than be inlined into the CSS.
     assetsInlineLimit: file => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
@@ -101,22 +98,16 @@ export default defineConfig({
       build: {
         rollupOptions: {
           input: {
-            main: fileURLToPath(new URL('web/index.html', import.meta.url)),
-            mcpApp: fileURLToPath(new URL('web/mcp-app/index.html', import.meta.url)),
-            about: fileURLToPath(new URL('web/about/index.html', import.meta.url)),
-            privacy: fileURLToPath(new URL('web/privacy/index.html', import.meta.url)),
-            terms: fileURLToPath(new URL('web/terms/index.html', import.meta.url)),
-            notFound: fileURLToPath(new URL('web/404.html', import.meta.url)),
+            main: fileURLToPath(new URL('./index.html', import.meta.url)),
+            mcpApp: fileURLToPath(new URL('./mcp-app/index.html', import.meta.url)),
+            about: fileURLToPath(new URL('./about/index.html', import.meta.url)),
+            privacy: fileURLToPath(new URL('./privacy/index.html', import.meta.url)),
+            terms: fileURLToPath(new URL('./terms/index.html', import.meta.url)),
+            notFound: fileURLToPath(new URL('./404.html', import.meta.url)),
           },
         },
       },
     },
   },
-  plugins: [
-    mcpAppLoader(),
-    aiCatalog(),
-    cloudflare({
-      configPath: '../wrangler.jsonc',
-    }),
-  ],
+  plugins: [mcpAppLoader(), aiCatalog(), cloudflare()],
 });

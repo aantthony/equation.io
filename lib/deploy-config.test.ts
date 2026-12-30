@@ -1,5 +1,5 @@
 /**
- * Guards wrangler.jsonc against the Worker's own routing.
+ * Guards cloudflare.config.ts against the Worker's own routing.
  *
  * Lives in lib/ rather than worker/ because it reads a file: the worker
  * tsconfig compiles with `types: []` (Workers runtime only), where node:fs and
@@ -7,15 +7,13 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import config from '../web/cloudflare.config.ts';
 
-const assets = (() => {
-  const src = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
-  return JSON.parse(src.replace(/^\s*\/\/.*$/gm, '')).assets;
-})();
+const { assets } = config.worker;
 
 /**
  * Every path worker/index.ts handles must appear in the assets
- * `run_worker_first` list, or Cloudflare serves it from the asset server and
+ * `runWorkerFirst` list, or Cloudflare serves it from the asset server and
  * the Worker never runs. A missing entry used to be quiet and misleading:
  * with not_found_handling=single-page-application a GET returned the app
  * shell with HTTP 200 and a POST returned 405, so the route read as
@@ -25,8 +23,8 @@ const assets = (() => {
  * /g/ links still looked fine — the graph rendered from the shell, but the og:
  * tags the Worker injects were silently absent, so nothing unfurled.
  */
-describe('wrangler run_worker_first covers the worker routes', () => {
-  const patterns: string[] = assets.run_worker_first;
+describe('runWorkerFirst covers the worker routes', () => {
+  const patterns: string[] = assets.runWorkerFirst;
 
   const covered = (path: string) =>
     patterns.some(p => (p.endsWith('/*') ? path.startsWith(p.slice(0, -1)) : path === p));
@@ -55,7 +53,7 @@ describe('a path with no file', () => {
   // module script whose bundle a deploy had removed with HTML, cached as
   // immutable for a year. The app lives at / and, through the Worker, /g/*.
   it('gets the 404 page, not the app', () => {
-    expect(assets.not_found_handling).toBe('404-page');
+    expect(assets.notFoundHandling).toBe('404-page');
     expect(existsSync(new URL('../web/404.html', import.meta.url))).toBe(true);
   });
 });

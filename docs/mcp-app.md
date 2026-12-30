@@ -40,7 +40,7 @@ asset URLs against the server origin. The page names no hashed bundle: hosts
 keep the copy they were served (ChatGPT stores one with each conversation), so
 it loads `/mcp-app/app.js` and `/mcp-app/app.css`, stable files that import
 the current build's hashed entries and are revalidated on every load
-(`mcpAppLoader` in vite.config.ts). A kept copy therefore runs the current
+(`mcpAppLoader` in web/vite.config.ts). A kept copy therefore runs the current
 build rather than the one it was served with, or nothing once that build's
 bundles are gone. Hashed assets allow cross-origin reads;
 the website retains its existing CSP. The UI runs directly in the host's frame
@@ -61,7 +61,7 @@ improvement.
 ## Local verification
 
 ```sh
-pnpm test:prod   # builds, serves it with wrangler dev, runs scripts/mcp-app-test.ts and friends
+pnpm test:prod   # builds, serves it with vite preview, runs scripts/mcp-app-test.ts and friends
 pnpm exec vitest run worker/mcp.test.ts
 pnpm typecheck
 ```

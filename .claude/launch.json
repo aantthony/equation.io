@@ -15,7 +15,7 @@
         "exec",
         "sh",
         "-c",
-        "vite build && wrangler dev -c dist-web/equation/wrangler.json --port 8787"
+        "vite build web && vite preview web --port 8787"
       ],
       "port": 8787
     }

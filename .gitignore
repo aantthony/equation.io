@@ -103,16 +103,13 @@ dist
 # TernJS port file
 .tern-port
 
-# Grapher build output
-dist-web
-
 # macOS
 .DS_Store
 
-# Cloudflare
+# Cloudflare: build output, generated types, local state
+.cloudflare/
 .wrangler/
 .dev.vars*
-worker-configuration.d.ts
 
 # Local MCP Registry signing keys
 /.mcp-registry/
