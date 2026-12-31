@@ -9,7 +9,7 @@ function find(s: string, lo: number, hi: number, v = 'x') {
 describe('findRoots (exact path)', () => {
   it('filters polynomial roots to the interval', () => {
     const r = find('x^2 - 2', 0, 5);
-    expect(r).toEqual([{ x: Math.SQRT2, mult: 1, exact: true, sym: '√2' }]);
+    expect(r).toEqual([{ x: Math.SQRT2, mult: 1, exact: true, sym: '√2', index: 2 }]);
   });
 
   it('reports identically-zero expressions', () => {

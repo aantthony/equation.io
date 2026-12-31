@@ -1,4 +1,5 @@
 import { app } from './app-state.ts';
+import type { SpecialPoint } from '../lib/special.ts';
 import type { GraphAction, graphMenu } from './graph-menu.ts';
 import {
   canvas,
@@ -22,6 +23,26 @@ export interface Anchor {
   coords: number[];
   snapped: boolean;
   row?: Equation;
+  /** A marker belongs to its curve, never to a deletable point row. */
+  derived?: { eq: Equation; pt: SpecialPoint };
+}
+
+/** Choose which property to follow when two markers coincide. Only the
+ *  captured pick changes, leaving the hover cache and document untouched. */
+export function trackingChoices({ derived }: Anchor, groupLabel: string): GraphAction[] {
+  if (!derived || app.defs.names.has('roots')) return [];
+  const { pt } = derived;
+  const { source, alternate } = pt;
+  if (!source || !alternate) return [];
+  return [pt, alternate].map(marker => ({
+    label: marker === pt ? source.kind : marker.lines[0],
+    groupLabel,
+    checked: marker === pt,
+    keepOpen: true,
+    run: () => {
+      derived.pt = marker;
+    },
+  }));
 }
 
 interface Draft {
@@ -36,7 +57,7 @@ interface Draft {
  *  the user has chosen a shape and two distinct points in the same panel. */
 export function construction(
   menu: ReturnType<typeof graphMenu>,
-  pick: (x: number, y: number) => Anchor | undefined,
+  pick: (x: number, y: number, immediate: boolean) => Anchor | undefined,
   commit: (panel: Panel, shape: Shape, start: Anchor, end: Anchor) => void,
 ) {
   let draft: Draft | undefined;
@@ -85,16 +106,16 @@ export function construction(
   }
 
   function press(x: number, y: number) {
-    const start = pick(x, y);
+    const start = pick(x, y, true);
     if (start) draft = { panel: app.cur, start, shape: 'segment', stage: 'press' };
   }
 
-  function move(x: number, y: number) {
+  function move(x: number, y: number, immediate = false) {
     if (!draft) return;
     if (draft.stage === 'press') draft.stage = 'drag';
     const box = panelClientRect();
     const inside = x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height;
-    const end = inside && panelAtClient(x, y) === draft.panel ? pick(x, y) : undefined;
+    const end = inside && panelAtClient(x, y) === draft.panel ? pick(x, y, immediate) : undefined;
     const { start } = draft;
     const distinct = end && (end.coords[0] !== start.coords[0] || end.coords[1] !== start.coords[1]);
     draft.end = distinct && (!end.row || end.row !== start.row) ? end : undefined;
@@ -104,7 +125,7 @@ export function construction(
 
   function finish(x: number, y: number) {
     if (!draft) return;
-    move(x, y);
+    move(x, y, true);
     const { panel, shape, start, end, stage } = draft;
     if (!end) return cancel();
     if (stage === 'place') {
@@ -114,7 +135,12 @@ export function construction(
       draft.stage = 'choose';
       canvas.style.cursor = '';
       // Leave the endpoint visible beside the shape picker.
-      menu.open(x, y, [actions(start, end)], { gap: 18, onClose: cancel });
+      menu.open(
+        x,
+        y,
+        [actions(start, end), trackingChoices(start, 'Track first point'), trackingChoices(end, 'Track second point')],
+        { gap: 18, onClose: cancel },
+      );
     }
   }
 

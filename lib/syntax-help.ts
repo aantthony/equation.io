@@ -79,6 +79,10 @@ const signatures: Record<string, [string, string]> = {
     'Every real number from a to b: r = interval(1, 2); (r cos(2pi u), r sin(2pi u)) fills an annulus',
   ],
   sort: ['sort(L) or sort(P, P.x)', 'A list in ascending order, as a tuple; points by a key written in them'],
+  roots: [
+    'roots(f) or roots(f, lo, hi)',
+    "Distinct real roots in increasing order. Use roots(f)[1] for the first root and roots(f') for stationary x values. Give bounds for non-polynomials.",
+  ],
   push: ['push(s, a)', 'The tuple s with a appended: a stack s_{n+1} = push(s_n, a)'],
   pop: ['pop(s)', 'The tuple s without its last element'],
   top: ['top(s)', 'The last element of the tuple s'],
